@@ -3,6 +3,17 @@ import { z } from 'zod';
 
 export const RegisterSchema = z.object({
   email: z.email(),
+<<<<<<< HEAD
+=======
+  /** E.164-ish; loosely validated here. Kept as a patient contact number; verification uses email. */
+  phoneNumber: z
+    .string()
+    .min(8)
+    .max(20)
+    .regex(/^\+?[0-9]+$/, 'Phone number must contain only digits and an optional leading +'),
+  /** Set immediately at registration — sign-up no longer has a separate "create password" step
+   * after verification (see `IdentityService.register`). */
+>>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
   password: z.string().min(8).max(200),
 });
 
