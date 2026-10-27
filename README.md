@@ -239,7 +239,7 @@ Render the way a Shell session would be anyway.
    | `SESSION_JWT_SECRET` | a random secret - see below |
    | `STAFF_JWT_SECRET` | a **different** random secret |
    | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME` | your choice - used once, in step 7 |
-| CORS_ORIGIN | include the deployed LifeCome Health frontend origin so browser requests pass CORS |
+| CORS_ORIGIN | include the deployed frontend origin and, for local live-endpoint testing, http://localhost:3000 |
    | `HTTPSMS_API_KEY`, `HTTPSMS_FROM_NUMBER` | optional - see "SMS delivery" above |
    | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | optional - see "Email delivery" above |
 

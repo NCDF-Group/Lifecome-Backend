@@ -29,13 +29,10 @@ services:
           type: keyvalue
           name: lifecome-redis
           property: connectionString
-      # Comma-separated origin(s) allowed to call this API directly from a browser. Nothing does
-      # today - Lifecome-admin's requests run server-side (no browser involved) and Lifecome-web
-      # has no API calls at all yet - so this can stay at its default (localhost:3000) until a
-      # browser-side caller exists. Set it to that site's deployed origin, e.g.
-      # https://your-app.vercel.app, when one does.
+      # Browser origins allowed to call the API directly.
+      # Include the deployed site and local development origin for live-endpoint testing.
       - key: CORS_ORIGIN
-        sync: false
+        value: https://www.lifecomelive.com,http://localhost:3000
       # Auto-generated, unique per environment - never the "dev-only-change-me" placeholder from
       # .env.example.
       - key: SESSION_JWT_SECRET
