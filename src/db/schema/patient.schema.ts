@@ -24,6 +24,7 @@ export const patients = pgTable('patients', {
   emergencyContactName: text('emergency_contact_name'),
   emergencyContactPhone: text('emergency_contact_phone'),
   emergencyContactRelationship: text('emergency_contact_relationship'),
+  interests: text('interests').array().notNull().default([]),
   /** Set when a profile photo exists (bytes in `patientAvatars`); doubles as a cache-buster. */
   avatarUpdatedAt: timestamp('avatar_updated_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

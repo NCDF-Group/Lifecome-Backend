@@ -7,53 +7,6 @@ import { NotFoundAppException } from '../../common/errors/app-exception';
 import { PatientService } from '../patient/patient.service';
 import type { BookTreatmentReviewDto, MenopauseAssessmentDto } from './dto/gp.dto';
 
-const DEFAULT_CLINICS = [
-  {
-    name: 'LifeCome Harley Street Clinic',
-    city: 'London',
-    address: '10 Harley Street, Marylebone',
-    postcode: 'W1G 9QD',
-    phone: '+44 20 7946 0100',
-    accessibilityDetails: 'Full step-free wheelchair access, accessible restrooms, and induction hearing loop.',
-    directions: '5-minute walk from Oxford Circus or Bond Street Underground stations.',
-    arrivalInstructions: 'Please check in with the 1st floor LifeCome reception 10 minutes prior to your appointment time.',
-    isActive: true,
-  },
-  {
-    name: 'LifeCome Central London Clinic',
-    city: 'London',
-    address: '14 Pancras Square, King’s Cross',
-    postcode: 'N1C 4AG',
-    phone: '+44 20 7946 0122',
-    accessibilityDetails: 'Ground-floor access, automatic doors, wide consultation suites, and sensory-friendly waiting areas.',
-    directions: 'Located directly adjacent to King’s Cross St Pancras International station entrance.',
-    arrivalInstructions: 'Present your booking confirmation barcode at the reception desk for instant check-in.',
-    isActive: true,
-  },
-  {
-    name: 'LifeCome Birmingham Health Hub',
-    city: 'Birmingham',
-    address: '45 Colmore Row, City Centre',
-    postcode: 'B3 2QD',
-    phone: '+44 121 496 0200',
-    accessibilityDetails: 'Lift access to 3rd floor, wheelchair friendly, accessible parking bays nearby.',
-    directions: '3-minute walk from Birmingham Snow Hill Station; 7 minutes from Birmingham New Street.',
-    arrivalInstructions: 'Take the main building lift to Floor 3, suite 302. Complimentary tea and quiet area available.',
-    isActive: true,
-  },
-  {
-    name: 'LifeCome Manchester Deansgate Clinic',
-    city: 'Manchester',
-    address: '180 Deansgate',
-    postcode: 'M3 3LY',
-    phone: '+44 161 496 0300',
-    accessibilityDetails: 'Ground level clinic, full DDA compliance, assistance animals welcomed.',
-    directions: '5-minute walk from Manchester Victoria station; Metrolink stop at Exchange Square.',
-    arrivalInstructions: 'Ring bell marked LifeCome Live at entrance. Our clinic coordinator will guide you in.',
-    isActive: true,
-  },
-];
-
 @Injectable()
 export class GpService {
   constructor(
@@ -108,13 +61,7 @@ export class GpService {
   }
 
   async listClinics() {
-    const existing = await this.db.select().from(operatingClinics).where(eq(operatingClinics.isActive, true));
-    if (existing.length === 0) {
-      // Seed default clinics if empty
-      const inserted = await this.db.insert(operatingClinics).values(DEFAULT_CLINICS).returning();
-      return inserted;
-    }
-    return existing;
+    return this.db.select().from(operatingClinics).where(eq(operatingClinics.isActive, true));
   }
 
   async getClinicById(id: string) {

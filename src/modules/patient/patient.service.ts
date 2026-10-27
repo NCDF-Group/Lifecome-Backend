@@ -246,7 +246,7 @@ export class PatientService {
 
   /** Creates the profile on first call, updates it afterwards - idempotent for the app's sign-up step. */
   async upsertMyProfile(accountId: string, input: UpsertMyProfileDto): Promise<Patient> {
-    const { fullName, ...rest } = input;
+    const { fullName, phoneNumber, ...rest } = input;
     const names = parseName({ fullName, firstName: input.firstName, lastName: input.lastName });
     const payload = {
       ...rest,
@@ -260,6 +260,7 @@ export class PatientService {
       .set({
         firstName: names.firstName,
         lastName: names.lastName,
+        ...(phoneNumber !== undefined ? { phoneNumber } : {}),
       })
       .where(eq(userAccounts.id, accountId));
 
@@ -278,10 +279,10 @@ export class PatientService {
 
   async patchMyProfile(accountId: string, input: PatchMyProfileDto): Promise<Patient> {
     const existing = await this.requireProfile(accountId);
-    const { fullName, ...rest } = input;
+    const { fullName, phoneNumber, ...rest } = input;
     const updatePayload: Record<string, unknown> = { ...rest };
 
-    if (fullName !== undefined || input.firstName !== undefined || input.lastName !== undefined) {
+    if (fullName !== undefined || input.firstName !== undefined || input.lastName !== undefined || phoneNumber !== undefined) {
       const names = parseName({
         fullName,
         firstName: input.firstName ?? existing.firstName,
@@ -293,9 +294,10 @@ export class PatientService {
       await this.db
         .update(userAccounts)
         .set({
-          firstName: names.firstName,
-          lastName: names.lastName,
-        })
+        firstName: names.firstName,
+        lastName: names.lastName,
+        ...(phoneNumber !== undefined ? { phoneNumber } : {}),
+      })
         .where(eq(userAccounts.id, accountId));
     }
 

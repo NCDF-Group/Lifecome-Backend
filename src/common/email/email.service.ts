@@ -24,18 +24,17 @@ export class EmailService {
     @InjectPinoLogger(EmailService.name) private readonly logger: PinoLogger,
   ) {}
 
-  async send(input: SendEmailInput): Promise<void> {
+  async send(input: SendEmailInput): Promise<boolean> {
     const apiKey = this.config.brevoApiKey;
     const senderEmail = this.config.brevoSenderEmail;
 
     if (!apiKey || !senderEmail) {
-      // Never log the HTML body in production — only that a send was skipped.
       if (this.config.isProduction) {
-        this.logger.warn({ to: input.to, subject: input.subject }, 'Email not sent — BREVO_API_KEY/BREVO_SENDER_EMAIL not configured');
+        this.logger.warn({ to: input.to, subject: input.subject }, 'Email not sent - BREVO_API_KEY/BREVO_SENDER_EMAIL not configured');
       } else {
-        this.logger.debug({ to: input.to, subject: input.subject, html: input.html }, 'Email not sent (no provider configured — development only)');
+        this.logger.debug({ to: input.to, subject: input.subject, html: input.html }, 'Email not sent (no provider configured - development only)');
       }
-      return;
+      return false;
     }
 
     try {
@@ -53,9 +52,12 @@ export class EmailService {
       if (!response.ok) {
         const responseBody = await response.text().catch(() => '');
         this.logger.error({ to: input.to, status: response.status, responseBody }, 'Brevo send failed');
+        return false;
       }
+      return true;
     } catch (error) {
       this.logger.error({ to: input.to, error }, 'Brevo send threw');
+      return false;
     }
   }
 }

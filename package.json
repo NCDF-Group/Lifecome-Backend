@@ -11,7 +11,7 @@
     "dev": "nest start --watch",
     "dev:debug": "nest start --debug --watch",
     "start": "node dist/main.js",
-    "start:prod": "NODE_ENV=production node dist/main.js",
+    "start:prod": "node dist/main.js",
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "lint:fix": "eslint \"{src,test}/**/*.ts\" --fix",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -74,3 +74,4 @@
     "vitest": "^5.0.1"
   }
 }
+

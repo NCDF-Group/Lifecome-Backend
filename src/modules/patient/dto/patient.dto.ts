@@ -18,6 +18,7 @@ export const CreatePatientProfileSchema = z.object({
   state: z.string().max(100).optional(),
   /** ISO 3166-1 alpha-2 — the UK is `GB`, not `UK`. Omitted means `NG` (the column default). */
   country: z.enum(['NG', 'GB']).optional(),
+  interests: z.array(z.enum(['gp_services', 'wellbeing', 'professional_care', 'insurance'])).optional(),
   address: z.string().max(255).optional(),
   bloodGroup: z.string().max(10).optional(),
   genotype: z.string().max(10).optional(),
@@ -33,6 +34,7 @@ export class UpdatePatientProfileDto extends createZodDto(UpdatePatientProfileSc
 /** `PUT /me/profile` - the signed-in patient creates or updates their own profile. */
 export const UpsertMyProfileSchema = CreatePatientProfileSchema.omit({ userAccountId: true }).extend({
   firstName: z.string().max(100).optional().nullable().or(z.literal('')),
+  phoneNumber: z.string().min(8).max(20).regex(/^\+?[0-9]+$/).nullable().optional(),
 });
 export class UpsertMyProfileDto extends createZodDto(UpsertMyProfileSchema) {}
 

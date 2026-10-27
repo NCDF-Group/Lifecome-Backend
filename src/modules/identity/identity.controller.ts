@@ -10,27 +10,25 @@ import {
   VerifyOtpDto,
   VerifyPasswordResetCodeDto,
 } from './dto/register.dto';
-import { IdentityService, type PatientSession, type UserAccountSummary } from './identity.service';
+import { IdentityService, type PatientSession, type RegistrationResult } from './identity.service';
 
 @ApiTags('identity')
 @Controller('identity')
 export class IdentityController {
   constructor(private readonly identity: IdentityService) {}
 
-  /** View 01 — Create Account. Collects name, email, mobile number and password in one step,
-   * then sends the first OTP by SMS to that number. */
+  /** View 01 — Create Account. Collects email and password, then sends an email verification code. */
   @Post('register')
-  register(@Body() body: RegisterDto): Promise<UserAccountSummary> {
-    return this.identity.register(body.firstName, body.lastName, body.email, body.phoneNumber, body.password);
+  register(@Body() body: RegisterDto): Promise<RegistrationResult> {
+    return this.identity.register(body.email, body.password);
   }
 
   @Post('otp/request')
-  requestOtp(@Body() body: RequestOtpDto): Promise<{ expiresAt: Date }> {
+  requestOtp(@Body() body: RequestOtpDto): Promise<{ expiresAt: Date; emailSent: boolean }> {
     return this.identity.requestOtp(body.userAccountId);
   }
 
-  /** View 02 — Verify Mobile. The password was already set at registration, so a successful
-   * verify signs the patient straight in. */
+  /** View 02 — Verify Email. A successful verification signs the patient straight in. */
   @Post('otp/verify')
   verifyOtp(@Body() body: VerifyOtpDto): Promise<PatientSession> {
     return this.identity.verifyOtp(body.userAccountId, body.code);

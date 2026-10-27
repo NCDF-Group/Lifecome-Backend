@@ -32,8 +32,7 @@ export const envSchema = z.object({
   FLUTTERWAVE_SECRET_KEY: z.string().optional(),
   TERMII_API_KEY: z.string().optional(),
 
-  // OTP delivery via httpSMS (httpsms.com) — see common/sms/sms.service.ts. Both must be set
-  // together; without them, OTP requests just log the code instead of sending it.
+  // Optional SMS notification delivery via httpSMS; account verification uses email.
   HTTPSMS_API_KEY: z.string().optional(),
   HTTPSMS_FROM_NUMBER: z.string().optional(),
 

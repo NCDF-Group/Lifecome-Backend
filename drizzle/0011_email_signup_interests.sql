@@ -1,0 +1,2 @@
+ALTER TABLE "patients" ADD COLUMN IF NOT EXISTS "interests" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "otp_challenges" ALTER COLUMN "purpose" SET DEFAULT 'email_verification';

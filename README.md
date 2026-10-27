@@ -113,43 +113,13 @@ before a real HMO integration exists. **A new payer is config, not a code branch
 
 ## SMS delivery
 
-`modules/identity/identity.service.ts` sends the phone-verification OTP via **httpSMS**
-(httpsms.com, `common/sms/sms.service.ts`) — not a telecom aggregator like Termii or Twilio. The
-"provider" is a real Android phone running the httpSMS app on its own SIM; the API just tells that
-phone to send a normal text message through its own carrier connection.
+SMS integration remains available for notification channels, but it is not used to verify sign-up accounts. New patients verify their email address through the Brevo email service; phone numbers are collected later as optional contact information.
 
-This is a deliberate, scale-limited choice, not a placeholder for something better already built:
-
-- **One physical phone** does the sending — its battery, signal and the free/paid httpSMS plan's
-  monthly cap (200 free, then $10/mo for 5K or $20/mo for 10K) are the real throughput limit.
-- **No delivery SLA.** If the phone is off, offline, or the httpSMS app gets killed by battery
-  optimisation, sends silently stop (httpSMS does notify the account owner when the phone goes
-  offline, but nothing here surfaces that in the admin console yet).
-- **The sender is that phone's own number**, not a short code — recipients see the OTP arrive from
-  an ordinary mobile number.
-- **A carrier could flag or throttle the SIM** for sending automated, similar-looking messages,
-  since that's outside what a personal SIM plan is meant for.
-
-It's the right fit for the current scale (one market, low volume) and for testing OTP delivery on
-a real phone instead of reading the code from a log. Move to a real aggregator — Termii for
-Nigeria (`TERMII_API_KEY` already exists in the env schema, unused so far), a separate provider for
-the UK — before volume or reliability requirements outgrow it; `SmsService`'s interface
-(`send({ to, body })`) is the seam to swap behind, `IdentityService` doesn't need to change.
-
-**Setup:** create an account at [httpsms.com](https://httpsms.com), install the companion Android
-app on the phone, sign in with the API key from the account's settings page, then set
-`HTTPSMS_API_KEY` (the account's API key) and `HTTPSMS_FROM_NUMBER` (that phone's own number, in
-E.164, e.g. `+2348012345678`) — see `.env.example`. Leave both unset and `requestOtp` just logs the
-code instead of sending it (development's existing behaviour, unchanged).
+The optional httpSMS (httpsms.com) provider sends messages through an Android phone running the httpSMS app. Its availability and delivery limits depend on that device and its plan. Configure HTTPSMS_API_KEY and HTTPSMS_FROM_NUMBER only if an SMS notification flow is enabled.
 
 ## Email delivery
 
-Transactional email goes through **Brevo** (brevo.com, `common/email/email.service.ts`) — a real
-email API, not a personal-device workaround like the SMS setup above. The only thing that sends one
-today is `StaffService.create()`, which emails a new staff member that their operations-console
-account exists (deliberately **not** their password — whoever created the account shares that with
-them directly; the email just confirms the account and role).
-
+Transactional email goes through Brevo (brevo.com, common/email/email.service.ts). Patient identity uses it to send account-verification and password-reset codes. StaffService.create() also emails new operations-console staff that their account exists (not their password).
 **Setup:** create an account at [brevo.com](https://brevo.com), add and verify a sender address
 under **Settings → Senders** (unverified senders are rejected), then get an API key under
 **Settings → API Keys**. Set `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (the verified address) — see
@@ -229,7 +199,7 @@ Render the way a Shell session would be anyway.
    | `SESSION_JWT_SECRET` | a random secret - see below |
    | `STAFF_JWT_SECRET` | a **different** random secret |
    | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME` | your choice - used once, in step 7 |
-   | `CORS_ORIGIN` | leave unset for now - nothing calls this API from a browser yet, see "SMS/Email delivery" comments in `.env.example` for the pattern once something does |
+| CORS_ORIGIN | include the deployed LifeCome Health frontend origin so browser requests pass CORS |
    | `HTTPSMS_API_KEY`, `HTTPSMS_FROM_NUMBER` | optional - see "SMS delivery" above |
    | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | optional - see "Email delivery" above |
 
