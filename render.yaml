@@ -32,7 +32,7 @@ services:
       # Browser origins allowed to call the API directly.
       # Include the deployed site and local development origin for live-endpoint testing.
       - key: CORS_ORIGIN
-        value: https://www.lifecomelive.com,http://localhost:3000
+        value: https://www.lifecomelive.com,https://lifecome.vercel.app,http://localhost:3000
       # Auto-generated, unique per environment - never the "dev-only-change-me" placeholder from
       # .env.example.
       - key: SESSION_JWT_SECRET
