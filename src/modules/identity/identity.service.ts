@@ -27,11 +27,7 @@ export interface RegistrationResult extends UserAccountSummary {
 }
 
 type OtpChallenge = typeof otpChallenges.$inferSelect;
-<<<<<<< HEAD
 /** Sign-up email verification and password-reset challenges. */
-=======
-/** Both patient sign-up verification and password reset use email OTPs. */
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
 type OtpPurpose = 'email_verification' | 'password_reset';
 
 export interface PatientSession {
@@ -61,36 +57,22 @@ export class IdentityService {
     @InjectPinoLogger(IdentityService.name) private readonly logger: PinoLogger,
   ) {}
 
-<<<<<<< HEAD
-  /** Idempotent registration. Existing accounts are returned unchanged; use otp/request to resend verification. */
-  async register(email: string, password: string): Promise<RegistrationResult> {
+  /** Idempotent registration. Existing accounts are returned unchanged; use otp/request to resend
+   * verification. Name and phone are stored when the client sends them (the mobile app does). */
+  async register(
+    email: string,
+    password: string,
+    profile: { firstName?: string; lastName?: string; phoneNumber?: string } = {},
+  ): Promise<RegistrationResult> {
     const [existing] = await this.db.select().from(userAccounts).where(eq(userAccounts.email, email));
     if (existing) {
       return { ...toSummary(existing), verificationEmailSent: false };
-=======
-  /** Idempotent: a known active email is returned as-is; a pending account gets a fresh email
-   * verification code. Otherwise creates the account with a hashed password and sends the first
-   * code to its email address. */
-  async register(
-    firstName: string,
-    lastName: string,
-    email: string,
-    phoneNumber: string,
-    password: string,
-  ): Promise<UserAccountSummary> {
-    const [existing] = await this.db.select().from(userAccounts).where(eq(userAccounts.email, email));
-    if (existing) {
-      if (existing.status === 'pending_verification') {
-        await this.requestOtp(existing.id);
-      }
-      return toSummary(existing);
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
     }
 
     const passwordHash = await hashPassword(password);
     const [created] = await this.db
       .insert(userAccounts)
-      .values({ email, passwordHash, status: 'pending_verification' })
+      .values({ email, passwordHash, ...profile, status: 'pending_verification' })
       .returning();
 
     const verification = await this.requestOtp(created.id);
@@ -163,10 +145,6 @@ export class IdentityService {
     if (!valid) {
       throw new AppException('INVALID_CREDENTIALS', 'Email or password is incorrect.', HttpStatus.UNAUTHORIZED);
     }
-    if (account.status !== 'active') {
-      throw new AppException('EMAIL_NOT_VERIFIED', 'Verify your email address before signing in.', HttpStatus.FORBIDDEN);
-    }
-
     if (account.status === 'pending_verification') {
       throw new AppException(
         'EMAIL_NOT_VERIFIED',
@@ -186,12 +164,7 @@ export class IdentityService {
     return { accessToken, expiresIn: TOKEN_TTL_SECONDS, account: toSummary(account) };
   }
 
-<<<<<<< HEAD
   /** Creates a fresh OTP and sends it to the account email. */
-=======
-  /** Creates a fresh OTP for `purpose` and sends it by email. One method keeps both flows aligned
-   * on TTL and attempt behaviour. */
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
   private async createChallenge(
     account: UserAccount,
     options: { purpose: OtpPurpose },
@@ -207,7 +180,6 @@ export class IdentityService {
       expiresAt,
     });
 
-<<<<<<< HEAD
     const isEmailVerification = options.purpose === 'email_verification';
     const emailSent = await this.email.send({
       to: account.email,
@@ -222,24 +194,6 @@ export class IdentityService {
       }),
     });
 
-=======
-    const isVerification = options.purpose === 'email_verification';
-    await this.email.send({
-      to: account.email,
-      subject: isVerification ? 'Verify your email - LifeCome Live' : 'Reset your password - LifeCome Live',
-      html: otpEmailHtml({
-        code,
-        expiresInMinutes: OTP_TTL_MINUTES,
-        heading: isVerification ? 'Verify your email' : 'Reset your password',
-        intro: isVerification
-          ? 'Use the code below to verify your LifeCome Live email address.'
-          : 'Use the code below to reset your LifeCome Live password.',
-      }),
-    });
-
-    // Never log a live OTP in production; in development this is how you retrieve it without a
-    // inbox attached (see EmailService's provider configuration).
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
     if (!this.config.isProduction) {
       this.logger.debug(
         { userAccountId: account.id, purpose: options.purpose, code },
@@ -250,12 +204,9 @@ export class IdentityService {
     return { expiresAt, emailSent };
   }
 
-<<<<<<< HEAD
-=======
   /** The latest unconsumed challenge for `purpose`, scoped by purpose so a pending
    * email-verification code and a pending password-reset code can never be swapped for one
    * another even while both exist for the same account. */
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
   private async findChallenge(userAccountId: string, purpose: OtpPurpose) {
     const [challenge] = await this.db
       .select()

@@ -17,15 +17,15 @@ import { IdentityService, type PatientSession, type RegistrationResult } from '.
 export class IdentityController {
   constructor(private readonly identity: IdentityService) {}
 
-<<<<<<< HEAD
-  /** View 01 — Create Account. Collects email and password, then sends an email verification code. */
-=======
   /** View 01 — Create Account. Collects name, email, mobile number and password in one step,
    * then sends the first verification OTP to the email address. */
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
   @Post('register')
   register(@Body() body: RegisterDto): Promise<RegistrationResult> {
-    return this.identity.register(body.email, body.password);
+    return this.identity.register(body.email, body.password, {
+      firstName: body.firstName,
+      lastName: body.lastName,
+      phoneNumber: body.phoneNumber,
+    });
   }
 
   @Post('otp/request')
@@ -33,12 +33,8 @@ export class IdentityController {
     return this.identity.requestOtp(body.userAccountId);
   }
 
-<<<<<<< HEAD
-  /** View 02 — Verify Email. A successful verification signs the patient straight in. */
-=======
   /** View 02 — Verify Email. The password was already set at registration, so a successful
    * verify signs the patient straight in. */
->>>>>>> a829765c8d3575b6b278554f93afed9d8ca409c7
   @Post('otp/verify')
   verifyOtp(@Body() body: VerifyOtpDto): Promise<PatientSession> {
     return this.identity.verifyOtp(body.userAccountId, body.code);
