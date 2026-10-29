@@ -1,6 +1,13 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
+import {
+  CurrentPatientAccount,
+  PatientAuthGuard,
+  PatientSessionService,
+  type PatientAccountToken,
+  type PatientSessionStatus,
+} from '../../common/auth/common-auth.module';
 import {
   ConfirmPasswordResetDto,
   PatientLoginDto,
@@ -15,7 +22,10 @@ import { IdentityService, type PatientSession, type RegistrationResult } from '.
 @ApiTags('identity')
 @Controller('identity')
 export class IdentityController {
-  constructor(private readonly identity: IdentityService) {}
+  constructor(
+    private readonly identity: IdentityService,
+    private readonly sessions: PatientSessionService,
+  ) {}
 
   /** View 01 — Create Account. Collects name, email, mobile number and password in one step,
    * then sends the first verification OTP to the email address. */
@@ -44,6 +54,26 @@ export class IdentityController {
   @Post('login')
   login(@Body() body: PatientLoginDto): Promise<PatientSession> {
     return this.identity.login(body.email, body.password);
+  }
+
+  /** "Stay signed in" / activity heartbeat - restarts the idle timeout and returns the new timing.
+   * Fails with `SESSION_TIMEOUT` (401) if the session has already timed out. */
+  @Post('session/refresh')
+  @UseGuards(PatientAuthGuard)
+  refreshSession(
+    @CurrentPatientAccount() account: PatientAccountToken,
+  ): Promise<Omit<PatientSessionStatus, 'sessionId'>> {
+    return this.sessions
+      .validate(account.sid, account.sub, { forceTouch: true })
+      .then(({ idleTimeoutSeconds, idleExpiresAt, expiresAt }) => ({ idleTimeoutSeconds, idleExpiresAt, expiresAt }));
+  }
+
+  /** Sign out - ends the session server-side, so its token stops working immediately. */
+  @Post('logout')
+  @UseGuards(PatientAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  logout(@CurrentPatientAccount() account: PatientAccountToken): Promise<void> {
+    return this.sessions.end(account.sid, 'logout');
   }
 
   /** Forgot password, step 1 — always responds the same whether or not the email has an account. */

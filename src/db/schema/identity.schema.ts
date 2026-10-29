@@ -1,4 +1,4 @@
-import { boolean, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { userAccountStatusEnum } from './enums';
 
@@ -53,3 +53,27 @@ export const otpChallenges = pgTable('otp_challenges', {
   attemptCount: text('attempt_count').notNull().default('0'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * A signed-in patient session. The patient JWT carries this row's id as `sid`, and
+ * `PatientSessionService` checks it on every authenticated request, so a session can end
+ * server-side: after `PATIENT_SESSION_IDLE_TIMEOUT_MINUTES` without activity, once
+ * `expiresAt` passes (absolute lifetime), on sign-out, or when the password is reset.
+ */
+export const patientSessions = pgTable(
+  'patient_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userAccountId: uuid('user_account_id')
+      .notNull()
+      .references(() => userAccounts.id, { onDelete: 'cascade' }),
+    lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Absolute end of the session, however active the patient is. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** `logout`, `idle_timeout` or `password_reset`. */
+    revokedReason: text('revoked_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('patient_sessions_user_account_id_idx').on(table.userAccountId)],
+);

@@ -166,6 +166,25 @@ under **Settings → Senders** (unverified senders are rejected), then get an AP
 `.env.example`. Leave either unset and `EmailService.send` logs instead of sending in development;
 configure both on the server to receive verification codes by email.
 
+## Patient session timeout
+
+Patient tokens are backed by a server-side session (`patient_sessions`, `common/auth/patient-session.service.ts`),
+so a session can end before its JWT does:
+
+- Every sign-in (`/identity/login`, `/identity/otp/verify`) creates a session; the JWT carries its id as `sid`.
+- `PatientAuthGuard` checks that session on every patient request. It ends after
+  **`PATIENT_SESSION_IDLE_TIMEOUT_MINUTES`** (default 15) without an authenticated request, and in any case after
+  **`PATIENT_SESSION_MAX_HOURS`** (default 12), which is also the JWT's own lifetime.
+- A refused session returns `401` with a code clients branch on: `SESSION_TIMEOUT` (idle),
+  `SESSION_EXPIRED` (absolute lifetime, or a token from before sessions existed), `SESSION_REVOKED` (signed out).
+- **`POST /identity/session/refresh`** restarts the idle timeout ("Stay signed in" and the app's activity
+  heartbeat) and returns `{ idleTimeoutSeconds, idleExpiresAt, expiresAt }`. Sign-in responses carry the same fields.
+- **`POST /identity/logout`** ends the session, so its token stops working immediately. Resetting the password
+  ends every session for the account.
+
+Activity is written at most once a minute per session, so a burst of requests costs one `UPDATE`. Migration:
+`drizzle/0012_patient_sessions.sql`.
+
 ## Operations console API
 
 [`Lifecome-admin`](../Lifecome-admin) — the staff-facing console — talks to a separate, guarded

@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
+import { PatientSessionService, patientSessionError } from '../../common/auth/patient-session.service';
 import type { PatientTokenPayload } from './patient-token';
 
 /**
@@ -8,11 +9,15 @@ import type { PatientTokenPayload } from './patient-token';
  * payload to `request.patient`. The `JwtService` injected here resolves to the one
  * `IdentityModule` registers with `SESSION_JWT_SECRET` (module-scoped providers take precedence
  * over `CommonAuthModule`'s global, `STAFF_JWT_SECRET`-signed one for anything declared inside
- * `IdentityModule`), so this can never accept a staff token.
+ * `IdentityModule`), so this can never accept a staff token. Like `PatientAuthGuard`, it also
+ * refuses a token whose server-side session has timed out or been signed out.
  */
 @Injectable()
 export class PatientJwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly sessions: PatientSessionService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{
@@ -28,11 +33,16 @@ export class PatientJwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Sign in required.');
     }
 
+    let payload: Partial<PatientTokenPayload>;
     try {
-      request.patient = await this.jwt.verifyAsync<PatientTokenPayload>(bearer);
-      return true;
+      payload = await this.jwt.verifyAsync<PatientTokenPayload>(bearer);
     } catch {
-      throw new UnauthorizedException('Your session has expired. Sign in again.');
+      throw patientSessionError('SESSION_EXPIRED');
     }
+    if (!payload.sub || !payload.email || !payload.sid) throw patientSessionError('SESSION_EXPIRED');
+
+    await this.sessions.validate(payload.sid, payload.sub);
+    request.patient = { sub: payload.sub, email: payload.email, sid: payload.sid };
+    return true;
   }
 }

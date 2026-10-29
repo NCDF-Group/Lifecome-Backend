@@ -18,6 +18,11 @@ export const envSchema = z.object({
 
   SESSION_JWT_SECRET: z.string().min(16, 'SESSION_JWT_SECRET must be at least 16 characters'),
 
+  // Patient session timeout (see common/auth/patient-session.service.ts). A session ends after
+  // this many minutes with no activity, and in any case once its absolute lifetime has passed.
+  PATIENT_SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(15),
+  PATIENT_SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
+
   // Signs the operations-console staff JWT (see common/auth/) — deliberately a separate secret
   // from SESSION_JWT_SECRET, which is only ever an OTP-hashing pepper for patient sign-in.
   STAFF_JWT_SECRET: z.string().min(16, 'STAFF_JWT_SECRET must be at least 16 characters'),

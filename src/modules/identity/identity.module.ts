@@ -18,7 +18,9 @@ import { PatientJwtAuthGuard } from './patient-jwt-auth.guard';
       inject: [AppConfigService],
       useFactory: (config: AppConfigService) => ({
         secret: config.sessionJwtSecret,
-        signOptions: { expiresIn: '30d' },
+        // The token lives as long as its session's absolute lifetime; the idle timeout is enforced
+        // server-side by PatientSessionService, since a JWT can't be shortened once issued.
+        signOptions: { expiresIn: config.patientSessionMaxSeconds },
       }),
     }),
   ],

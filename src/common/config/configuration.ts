@@ -43,6 +43,14 @@ export class AppConfigService {
     return this.config.get('STAFF_JWT_SECRET', { infer: true });
   }
 
+  get patientSessionIdleTimeoutSeconds(): number {
+    return this.config.get('PATIENT_SESSION_IDLE_TIMEOUT_MINUTES', { infer: true }) * 60;
+  }
+
+  get patientSessionMaxSeconds(): number {
+    return this.config.get('PATIENT_SESSION_MAX_HOURS', { infer: true }) * 60 * 60;
+  }
+
   get allowSelfConfirmBookings(): boolean {
     return this.config.get('ALLOW_SELF_CONFIRM_BOOKINGS', { infer: true });
   }

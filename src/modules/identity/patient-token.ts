@@ -5,4 +5,6 @@
 export interface PatientTokenPayload {
   sub: string;
   email: string;
+  /** The `patient_sessions.id` this token belongs to (see `PatientSessionService`). */
+  sid: string;
 }

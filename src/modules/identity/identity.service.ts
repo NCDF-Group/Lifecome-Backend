@@ -7,6 +7,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 
 import { DRIZZLE, type Database } from '../../db/client';
 import { otpChallenges, userAccounts } from '../../db/schema';
+import { PatientSessionService } from '../../common/auth/patient-session.service';
 import { AppConfigService } from '../../common/config/configuration';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { EmailService } from '../../common/email/email.service';
@@ -15,7 +16,6 @@ import { otpEmailHtml } from '../../common/email/templates';
 
 const OTP_TTL_MINUTES = 5;
 const MAX_ATTEMPTS = 5;
-const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // matches IdentityModule's JwtModule signOptions.expiresIn
 
 type UserAccount = typeof userAccounts.$inferSelect;
 export type UserAccountSummary = Omit<UserAccount, 'passwordHash'> & {
@@ -32,7 +32,12 @@ type OtpPurpose = 'email_verification' | 'password_reset';
 
 export interface PatientSession {
   accessToken: string;
+  /** Seconds until the session's absolute end (and the token's own expiry). */
   expiresIn: number;
+  /** The session also ends after this many seconds without an authenticated request. */
+  idleTimeoutSeconds: number;
+  idleExpiresAt: Date;
+  expiresAt: Date;
   account: UserAccountSummary;
 }
 
@@ -54,6 +59,7 @@ export class IdentityService {
     private readonly config: AppConfigService,
     private readonly email: EmailService,
     private readonly jwt: JwtService,
+    private readonly sessions: PatientSessionService,
     @InjectPinoLogger(IdentityService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -133,6 +139,8 @@ export class IdentityService {
 
     const passwordHash = await hashPassword(newPassword);
     await this.db.update(userAccounts).set({ passwordHash, updatedAt: new Date() }).where(eq(userAccounts.id, account.id));
+    // Whoever knew the old password must not stay signed in with it.
+    await this.sessions.endAllForAccount(account.id, 'password_reset');
   }
 
   async login(email: string, password: string): Promise<PatientSession> {
@@ -160,8 +168,16 @@ export class IdentityService {
   }
 
   private async issueSession(account: UserAccount): Promise<PatientSession> {
-    const accessToken = await this.jwt.signAsync({ sub: account.id, email: account.email });
-    return { accessToken, expiresIn: TOKEN_TTL_SECONDS, account: toSummary(account) };
+    const session = await this.sessions.start(account.id);
+    const accessToken = await this.jwt.signAsync({ sub: account.id, email: account.email, sid: session.sessionId });
+    return {
+      accessToken,
+      expiresIn: this.config.patientSessionMaxSeconds,
+      idleTimeoutSeconds: session.idleTimeoutSeconds,
+      idleExpiresAt: session.idleExpiresAt,
+      expiresAt: session.expiresAt,
+      account: toSummary(account),
+    };
   }
 
   /** Creates a fresh OTP and sends it to the account email. */
