@@ -13,7 +13,8 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/drizzle ./drizzle
+# Owned by node so the migrator can read them whatever permissions the host checkout has.
+COPY --from=build --chown=node:node /app/drizzle ./drizzle
 EXPOSE 3001
 USER node
 # Applies any pending migrations before every boot - safe to repeat (drizzle tracks what's
