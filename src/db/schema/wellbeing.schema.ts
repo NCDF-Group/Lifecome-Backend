@@ -13,7 +13,7 @@ export const wellbeingSessions = pgTable('wellbeing_sessions', {
   title: text('title').notNull(),
   coachName: text('coach_name').notNull(),
   scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),
-  durationMinutes: integer('duration_minutes').notNull().default(45),
+  durationMinutes: integer('duration_minutes').notNull().default(30),
   status: text('status').notNull().default('booked'), // 'booked' | 'completed' | 'cancelled'
   meetingLink: text('meeting_link'),
   notes: text('notes'),

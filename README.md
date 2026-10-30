@@ -325,6 +325,13 @@ the service. Staff/operations-console auth, by contrast, is real — see "Operat
 above — but it too is scrypt + hand-rolled JWT rather than a managed identity provider, which is
 fine for this scaffold but worth revisiting before a real production rollout.
 
+## Where the service runs
+
+LifeCome Live currently runs in the United Kingdom only. Prices and payments are in GBP, held in pence
+(`clinical_services.base_price_kobo` and `payment_transactions.amount_kobo` keep their old names), and
+appointment notifications use UK time. No payment gateway is chosen yet, and the `paystack` and
+`flutterwave` options on `/payments/intents` predate this, so a gateway that takes GBP is still to be added.
+
 ## Who can call what
 
 Every route is behind one of three guards - nothing patient or clinical is open to the internet:

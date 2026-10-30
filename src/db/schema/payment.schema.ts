@@ -12,8 +12,9 @@ export const paymentTransactions = pgTable('payment_transactions', {
   appointmentId: uuid('appointment_id')
     .notNull()
     .references(() => appointments.id, { onDelete: 'restrict' }),
+  /** In the minor unit of `currency`, so pence for GBP. */
   amountKobo: integer('amount_kobo').notNull(),
-  currency: text('currency').notNull().default('NGN'),
+  currency: text('currency').notNull().default('GBP'),
   status: paymentStatusEnum('status').notNull().default('initiated'),
   gateway: text('gateway').notNull(),
   gatewayReference: text('gateway_reference'),

@@ -12,7 +12,7 @@ export const BookWellbeingSessionSchema = z.object({
   sessionType: WellbeingSessionTypeSchema,
   coachName: z.string().min(2).max(100).optional(),
   scheduledAt: z.string(), // ISO date string
-  durationMinutes: z.number().int().min(15).max(120).default(45),
+  durationMinutes: z.number().int().min(15).max(120).default(30),
   notes: z.string().max(1000).optional(),
 });
 export class BookWellbeingSessionDto extends createZodDto(BookWellbeingSessionSchema) {}

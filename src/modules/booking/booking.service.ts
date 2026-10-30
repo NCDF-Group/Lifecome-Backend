@@ -287,15 +287,14 @@ export class BookingService {
   private async notifyPatient(appointment: Appointment, change: 'confirmed' | 'cancelled'): Promise<void> {
     try {
       const [row] = await this.db
-        .select({ providerName: providers.displayName, startsAt: availabilitySlots.startsAt, country: patients.country })
+        .select({ providerName: providers.displayName, startsAt: availabilitySlots.startsAt })
         .from(appointments)
         .innerJoin(providers, eq(appointments.providerId, providers.id))
         .innerJoin(availabilitySlots, eq(appointments.availabilitySlotId, availabilitySlots.id))
-        .innerJoin(patients, eq(appointments.patientId, patients.id))
         .where(eq(appointments.id, appointment.id));
       if (!row) return;
 
-      const timeZone = row.country === 'GB' ? 'Europe/London' : 'Africa/Lagos';
+      const timeZone = 'Europe/London';
       const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(row.startsAt);
       const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }).format(row.startsAt);
 

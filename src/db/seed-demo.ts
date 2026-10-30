@@ -17,10 +17,10 @@ import { availabilitySlots, clinicalServices, providers, staffAccounts } from '.
  */
 
 const SERVICES = [
-  { code: 'gp-consultation', name: 'GP Consultation', description: 'Talk through a new health concern.', nairaPrice: 6000 },
-  { code: 'follow-up', name: 'Follow-up Visit', description: 'Review progress with your doctor.', nairaPrice: 4000 },
-  { code: 'results-review', name: 'Results Review', description: 'Discuss your test results.', nairaPrice: 4000 },
-  { code: 'referral-advice', name: 'Referral Advice', description: 'Plan your next step in care.', nairaPrice: 5000 },
+  { code: 'gp-consultation', name: 'GP Consultation', description: 'Talk through a new health concern.', pricePence: 6500 },
+  { code: 'follow-up', name: 'Follow-up Visit', description: 'Review progress with your doctor.', pricePence: 6500 },
+  { code: 'results-review', name: 'Results Review', description: 'Discuss your test results.', pricePence: 6500 },
+  { code: 'referral-advice', name: 'Referral Advice', description: 'Plan your next step in care.', pricePence: 6500 },
 ];
 
 const PROVIDERS = [
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
         code: service.code,
         name: service.name,
         description: service.description,
-        basePriceKobo: service.nairaPrice * 100,
+        basePriceKobo: service.pricePence,
       });
       console.log(`Added service ${service.name}`);
     }
