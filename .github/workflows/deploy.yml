@@ -1,0 +1,110 @@
+# Tests every push to main, then deploys it to the LifeCome server.
+#
+# Deploying mirrors deploy/deploy.sh: rsync the code to /opt/lifecome-api,
+# then rebuild and restart the Docker stack. The server's own
+# deploy/.env.production holds the secrets and is never touched (rsync
+# excludes it, and --delete leaves excluded files alone).
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_SSH_KEY      private half of the lifecome-ci deploy key
+#   DEPLOY_HOST         62.238.44.127
+#   DEPLOY_USER         root
+#   DEPLOY_KNOWN_HOSTS  output of `ssh-keyscan 62.238.44.127` (pins the server)
+
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits rather than cancelling a deploy
+# half-way through.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Typecheck and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+  deploy:
+    name: Deploy to production
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://www.lifecomelive.com/api/docs
+    env:
+      APP_DIR: /opt/lifecome-api
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          ssh -o BatchMode=yes "$TARGET" true
+
+      - name: Sync code to the server
+        run: |
+          rsync -az --delete \
+            --exclude '.git' --exclude '.github' \
+            --exclude 'node_modules' --exclude 'dist' --exclude 'coverage' \
+            --exclude '.env' --exclude '.env.*' \
+            --exclude 'deploy/.env.production' --exclude 'deploy/.env.production.*' \
+            -e "ssh -o BatchMode=yes" \
+            ./ "$TARGET:$APP_DIR/"
+
+      - name: Build and restart containers
+        run: |
+          ssh -o BatchMode=yes "$TARGET" \
+            "cd '$APP_DIR/deploy' && test -f .env.production && COMPOSE_PROFILES=local-db docker compose -f docker-compose.prod.yml up -d --build"
+
+      - name: Wait for the API to report healthy
+        run: |
+          for i in $(seq 1 40); do
+            if ssh -o BatchMode=yes "$TARGET" "curl -fsS http://127.0.0.1:3001/api/v1/health/live" >/dev/null 2>&1; then
+              echo "API is up."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "API did not become healthy in time. Recent logs:"
+          ssh -o BatchMode=yes "$TARGET" \
+            "cd '$APP_DIR/deploy' && COMPOSE_PROFILES=local-db docker compose -f docker-compose.prod.yml logs --tail=80 api"
+          exit 1
+
+      - name: Check the public endpoint
+        run: curl -fsS --retry 5 --retry-delay 3 https://www.lifecomelive.com/api/v1/health/ready
+
+      - name: Remove old images
+        if: success()
+        run: ssh -o BatchMode=yes "$TARGET" "docker image prune -f >/dev/null"
