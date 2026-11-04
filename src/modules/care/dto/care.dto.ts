@@ -81,6 +81,19 @@ export const UpdateCareAssessmentRequestSchema = z
 export class UpdateCareAssessmentRequestDto extends createZodDto(UpdateCareAssessmentRequestSchema) {}
 
 /** A coordinator's proposed care package, shown to the patient for review. */
+export const CARE_WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
+
+/** The days of the week visits happen, each once, kept in week order */
+const VisitDaysSchema = z
+  .array(z.enum(CARE_WEEKDAYS))
+  .min(1)
+  .max(7)
+  .refine((days) => new Set(days).size === days.length, 'Each day can only be given once.')
+  .transform((days) => CARE_WEEKDAYS.filter((day) => days.includes(day)));
+
+/** 24-hour UK time a visit starts, e.g. "09:00" */
+const VisitStartTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a 24-hour time, like 09:00.');
+
 export const CreateCareProposalSchema = z.object({
   serviceType: z.string().trim().min(1).max(200),
   visitsPerWeek: z.number().int().min(1).max(28),
@@ -89,6 +102,8 @@ export const CreateCareProposalSchema = z.object({
   proposedStartDate: z.string().date().optional(),
   scheduleDescription: z.string().trim().min(1).max(500).optional(),
   fundingBasis: z.string().trim().min(1).max(200).optional(),
+  visitDays: VisitDaysSchema.optional(),
+  visitStartTime: VisitStartTimeSchema.optional(),
 });
 export class CreateCareProposalDto extends createZodDto(CreateCareProposalSchema) {}
 
@@ -109,6 +124,8 @@ export const UpdateCareArrangementSchema = z
     status: z.enum(['active', 'paused', 'completed', 'cancelled']).optional(),
     reviewDate: z.string().date().optional(),
     careTeamContact: z.string().trim().min(1).max(200).optional(),
+    visitDays: VisitDaysSchema.optional(),
+    visitStartTime: VisitStartTimeSchema.optional(),
   })
   .refine(atLeastOneField, 'Nothing to update.');
 export class UpdateCareArrangementDto extends createZodDto(UpdateCareArrangementSchema) {}

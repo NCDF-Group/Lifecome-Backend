@@ -108,6 +108,8 @@ export class CareOperationsService {
         ...(input.status && { status: input.status }),
         ...(input.reviewDate && { reviewDate: new Date(`${input.reviewDate}T00:00:00Z`) }),
         ...(input.careTeamContact && { careTeamContact: input.careTeamContact }),
+        ...(input.visitDays && { visitDays: input.visitDays }),
+        ...(input.visitStartTime && { visitStartTime: input.visitStartTime }),
         updatedAt: new Date(),
       })
       .where(eq(careArrangements.id, id))

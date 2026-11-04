@@ -3,25 +3,39 @@ import { z } from 'zod';
 
 import { PaginationQuerySchema } from '../../../common/dto/pagination.dto';
 
-export const RequestInsuranceQuoteSchema = z.object({
-  productId: z.string().uuid().optional(),
-  productCode: z.string().optional(),
-  age: z.number().int().min(18).max(100),
-  postcode: z.string().min(2).max(20),
-  coverageLevel: z.enum(['individual', 'couple', 'family']).default('individual'),
-  email: z.string().email(),
-  phone: z.string().optional(),
-});
-export class RequestInsuranceQuoteDto extends createZodDto(RequestInsuranceQuoteSchema) {}
+// UK number, written as 07700 900123 or +44 7700 900123
+const UK_PHONE = /^(?:\+44|0)\d{9,10}$/;
 
 export const LinkInsurancePolicySchema = z.object({
-  providerName: z.string().min(2).max(100),
-  policyNumber: z.string().min(3).max(100),
-  policyHolderName: z.string().min(2).max(100),
-  dateOfBirth: z.string().optional(),
+  providerName: z.string().trim().min(2).max(100),
+  policyNumber: z.string().trim().min(3).max(100),
+  policyHolderName: z.string().trim().min(2).max(100),
+  dateOfBirth: z
+    .string()
+    .date()
+    .refine((value) => new Date(`${value}T00:00:00Z`).getTime() < Date.now(), 'The date of birth must be in the past.')
+    .optional(),
   postalCode: z.string().optional(),
+  /** The patient agrees to the policy being checked with the insurer */
+  verificationConsent: z.literal(true, { error: 'Agree to the policy being checked with your insurer.' }),
 });
 export class LinkInsurancePolicyDto extends createZodDto(LinkInsurancePolicySchema) {}
+
+export const INSURANCE_INTERESTS = ['health_insurance', 'care_cover', 'personal_protection'] as const;
+
+/** An enquiry about taking out cover, passed to the LifeCome insurance team */
+export const CreateInsuranceEnquirySchema = z.object({
+  interest: z.enum(INSURANCE_INTERESTS),
+  forWhom: z.enum(['myself', 'someone_else']),
+  name: z.string().trim().min(2).max(120),
+  email: z.email().max(200),
+  phone: z
+    .string()
+    .transform((value) => value.replace(/[\s()-]/g, ''))
+    .pipe(z.string().regex(UK_PHONE, 'Enter a UK phone number.')),
+  consentToShare: z.literal(true, { error: 'Agree to share these details with the insurance team.' }),
+});
+export class CreateInsuranceEnquiryDto extends createZodDto(CreateInsuranceEnquirySchema) {}
 
 export const CheckServiceCoverSchema = z.object({
   policyId: z.string().uuid(),
@@ -56,3 +70,15 @@ export const VerifyInsurancePolicySchema = z
     path: ['coverageDetails'],
   });
 export class VerifyInsurancePolicyDto extends createZodDto(VerifyInsurancePolicySchema) {}
+
+export const INSURANCE_ENQUIRY_STATUSES = ['submitted', 'contacted', 'closed'] as const;
+
+export const ListInsuranceEnquiriesQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(INSURANCE_ENQUIRY_STATUSES).optional(),
+});
+export class ListInsuranceEnquiriesQueryDto extends createZodDto(ListInsuranceEnquiriesQuerySchema) {}
+
+export const UpdateInsuranceEnquirySchema = z.object({
+  status: z.enum(['contacted', 'closed']),
+});
+export class UpdateInsuranceEnquiryDto extends createZodDto(UpdateInsuranceEnquirySchema) {}

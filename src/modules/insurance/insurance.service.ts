@@ -3,90 +3,24 @@ import { and, desc, eq } from 'drizzle-orm';
 import { customAlphabet } from 'nanoid';
 
 import { DRIZZLE, type Database } from '../../db/client';
-import { insuranceCoverChecks, insurancePolicies, insuranceProducts } from '../../db/schema';
+import { insuranceCoverChecks, insuranceEnquiries, insurancePolicies, insuranceProducts } from '../../db/schema';
 import { NotFoundAppException } from '../../common/errors/app-exception';
 import { PatientService } from '../patient/patient.service';
 import type {
   CheckServiceCoverDto,
+  CreateInsuranceEnquiryDto,
   LinkInsurancePolicyDto,
-  RequestInsuranceQuoteDto,
 } from './dto/insurance.dto';
 
-const nanoidPolicy = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 8);
+const nanoidRef = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 8);
 
-const DEFAULT_INSURANCE_PRODUCTS = [
-  {
-    code: 'LC-ESSENTIAL-HEALTH',
-    name: 'LifeCome Essential Health Cover',
-    insurerName: 'AXA PPP healthcare Limited (trading as AXA Health)',
-    distributorDetails: 'Arranged by LifeCome Live as an appointed representative. Underwritten by AXA Health.',
-    summary: 'Fast-track access to private GP consultations, diagnostics, and specialist outpatient consultations across the UK.',
-    benefits: [
-      'Unlimited virtual GP consultations and priority in-person clinic appointments',
-      'Up to £1,500 annual outpatient specialist and diagnostic coverage',
-      'Specialist menopause assessment and ongoing hormonal monitoring',
-      'Direct-settlement prescriptions with accredited pharmacy partners',
-    ],
-    exclusions: [
-      'Pre-existing chronic conditions diagnosed in the prior 24 months',
-      'Cosmetic or aesthetic procedures without functional impairment',
-      'Emergency accident and trauma care (treated by NHS A&E)',
-    ],
-    eligibilityCriteria: 'UK residents aged 18 to 74 years old. Non-smokers and smokers eligible with varied premium.',
-    monthlyPremiumEstimate: 'From £34.50/month',
-    policyDocumentUrl: 'https://lifecome.co.uk/docs/insurance/essential-health-policy.pdf',
-    isActive: true,
-  },
-  {
-    code: 'LC-COMPREHENSIVE-CARE',
-    name: 'LifeCome Comprehensive Care Plus',
-    insurerName: 'Bupa Insurance Limited',
-    distributorDetails: 'Arranged and administered by LifeCome Live. Underwritten by Bupa Insurance Limited.',
-    summary: 'Full private healthcare cover including in-patient surgery, cancer care, mental health support, and integrated home care allowances.',
-    benefits: [
-      'Complete private hospital in-patient and day-patient surgical care',
-      'Comprehensive cancer pathway from diagnosis through recovery',
-      'Post-operative professional visiting care support (up to 40 hours per episode)',
-      'Mental wellbeing consultations and structured psychotherapy pathways',
-    ],
-    exclusions: [
-      'Chronic ongoing management of pre-existing known illnesses prior to inception',
-      'Organ transplants and high-risk extreme sports injuries',
-    ],
-    eligibilityCriteria: 'UK residents aged 18 to 80 years old. Medical history declaration required at application.',
-    monthlyPremiumEstimate: 'From £78.00/month',
-    policyDocumentUrl: 'https://lifecome.co.uk/docs/insurance/comprehensive-care-plus.pdf',
-    isActive: true,
-  },
-  {
-    code: 'LC-EVERYDAY-CASHPLAN',
-    name: 'Everyday Health Cash Plan',
-    insurerName: 'Aviva Insurance Limited',
-    distributorDetails: 'Distributed through LifeCome Live. Underwritten by Aviva Insurance Limited.',
-    summary: 'Cash-back benefits towards everyday routine health costs: optical, dental, physiotherapy, and wellness sessions.',
-    benefits: [
-      '100% cash back on routine dental check-ups and hygienist visits up to £150/year',
-      'Optical benefit for glasses, prescription lenses, and eye exams up to £150/year',
-      'Complementary therapy: physiotherapy, osteopathy, and lifestyle coaching up to £250/year',
-      '24/7 confidential GP and stress support helpline',
-    ],
-    exclusions: [
-      'Cosmetic treatments and unaccredited alternative practitioners',
-      'Claims submitted without valid itemised receipt within 6 months of visit',
-    ],
-    eligibilityCriteria: 'Open to all UK residents aged 18 to 65. No pre-enrollment medical screening required.',
-    monthlyPremiumEstimate: 'From £19.50/month',
-    policyDocumentUrl: 'https://lifecome.co.uk/docs/insurance/everyday-cashplan.pdf',
-    isActive: true,
-  },
-];
-
+/** Insurers patients can link a policy from. Contact details come from the policy's own documents. */
 const SUPPORTED_PROVIDERS = [
-  { id: 'bupa-uk', name: 'Bupa UK', code: 'BUPA', requiresGroupNumber: false, helpline: '+44 800 001 011' },
-  { id: 'axa-health', name: 'AXA Health', code: 'AXA', requiresGroupNumber: true, helpline: '+44 800 002 022' },
-  { id: 'aviva-health', name: 'Aviva Health', code: 'AVIVA', requiresGroupNumber: false, helpline: '+44 800 003 033' },
-  { id: 'vitality', name: 'Vitality Health', code: 'VITALITY', requiresGroupNumber: false, helpline: '+44 800 004 044' },
-  { id: 'wpa', name: 'WPA Healthcare', code: 'WPA', requiresGroupNumber: false, helpline: '+44 800 005 055' },
+  { id: 'bupa-uk', name: 'Bupa UK', code: 'BUPA' },
+  { id: 'axa-health', name: 'AXA Health', code: 'AXA' },
+  { id: 'aviva-health', name: 'Aviva Health', code: 'AVIVA' },
+  { id: 'vitality', name: 'Vitality Health', code: 'VITALITY' },
+  { id: 'wpa', name: 'WPA Healthcare', code: 'WPA' },
 ];
 
 @Injectable()
@@ -152,13 +86,12 @@ export class InsuranceService {
     };
   }
 
+  /** Products staff have added. There are no built-in examples: products must come from the approved catalogue. */
   async listProducts() {
-    await this.ensureSeedData();
     return this.db.select().from(insuranceProducts).where(eq(insuranceProducts.isActive, true));
   }
 
   async getProductById(id: string) {
-    await this.ensureSeedData();
     const [product] = await this.db.select().from(insuranceProducts).where(eq(insuranceProducts.id, id));
     if (!product || !product.isActive) {
       throw new NotFoundAppException('Insurance product');
@@ -166,36 +99,35 @@ export class InsuranceService {
     return product;
   }
 
-  async requestQuote(input: RequestInsuranceQuoteDto) {
-    let product = null;
-    if (input.productId) {
-      product = await this.getProductById(input.productId);
-    } else if (input.productCode) {
-      const [found] = await this.db.select().from(insuranceProducts).where(eq(insuranceProducts.code, input.productCode));
-      product = found ?? null;
-    }
+  // --- Enquiries (handled by the LifeCome insurance team) ---
 
-    const quoteRef = `QTE-${nanoidPolicy()}`;
-    const baseMultiplier = input.age > 50 ? 1.4 : input.age > 35 ? 1.15 : 1.0;
-    const levelMultiplier = input.coverageLevel === 'family' ? 2.5 : input.coverageLevel === 'couple' ? 1.8 : 1.0;
-    const estimatedPence = Math.round(3450 * baseMultiplier * levelMultiplier);
+  async createEnquiry(accountId: string, input: CreateInsuranceEnquiryDto) {
+    const patient = await this.patients.requireProfile(accountId);
+    const [enquiry] = await this.db
+      .insert(insuranceEnquiries)
+      .values({
+        patientId: patient.id,
+        reference: `INS-ENQ-${nanoidRef()}`,
+        interest: input.interest,
+        forWhom: input.forWhom,
+        contactName: input.name,
+        contactEmail: input.email,
+        contactPhone: input.phone,
+        consentAt: new Date(),
+        status: 'submitted',
+      })
+      .returning();
+    return enquiry;
+  }
 
-    return {
-      quoteReference: quoteRef,
-      status: 'quote_generated',
-      productName: product?.name ?? 'LifeCome Health Protection',
-      insurerName: product?.insurerName ?? 'Authorized Partner Insurer',
-      coverageLevel: input.coverageLevel,
-      monthlyEstimatePence: estimatedPence,
-      monthlyEstimateFormatted: `£${(estimatedPence / 100).toFixed(2)}/month`,
-      indicativeAnnualEstimateFormatted: `£${((estimatedPence * 12 * 0.95) / 100).toFixed(2)}/year (incl. 5% annual discount)`,
-      continuationJourney: {
-        providerHostedUrl: `https://underwriting-portal.partner-insurer.co.uk/apply?ref=${quoteRef}`,
-        sharedFields: ['Applicant age', 'Postal code', 'Coverage tier', 'Email address'],
-        notice:
-          'You are continuing to our authorized partner insurer underwriting portal to finalize your medical declarations and policy issuance.',
-      },
-    };
+  async listMyEnquiries(accountId: string) {
+    const patient = await this.patients.getByUserAccountId(accountId);
+    if (!patient) return [];
+    return this.db
+      .select()
+      .from(insuranceEnquiries)
+      .where(eq(insuranceEnquiries.patientId, patient.id))
+      .orderBy(desc(insuranceEnquiries.createdAt));
   }
 
   listProviders() {
@@ -213,15 +145,10 @@ export class InsuranceService {
         providerName: input.providerName,
         policyNumber: input.policyNumber,
         policyHolderName: input.policyHolderName,
+        policyholderDateOfBirth: input.dateOfBirth ?? null,
+        verificationConsentAt: new Date(),
+        // Cover terms and dates are only set once staff verify the policy with the insurer
         verificationStatus: 'verification_pending',
-        coverageDetails: {
-          inpatientAllowance: 'Included (Subject to referral)',
-          outpatientAllowance: '£1,250 annual outpatient limit',
-          excessPence: 10000, // £100 excess
-          copayPct: 0,
-        },
-        startDate: new Date(),
-        renewalDate: new Date(Date.now() + 365 * 86_400_000),
       })
       .returning();
 
@@ -314,22 +241,15 @@ export class InsuranceService {
     return check;
   }
 
+  /** LifeCome is not an insurer, so claims go to the insurer, using the contact details in the policy documents. */
   getClaimsSupport() {
     return {
-      title: 'Claims and Policy Support',
+      title: 'Claims and policy support',
       notice:
-        'LifeCome Live is not an insurer and does not adjudicate claims. For claim pre-authorisation or reimbursement status, contact your insurer directly below.',
-      providers: SUPPORTED_PROVIDERS.map((p) => ({
-        provider: p.name,
-        claimsLine: p.helpline,
-        openingHours: 'Monday - Friday, 08:00 - 18:00; Saturday, 09:00 - 13:00',
-        claimsProcedure:
-          'Quote your policy number and obtain a pre-authorisation code prior to scheduling secondary care or diagnostic procedures.',
-      })),
+        'LifeCome Live is not an insurer and does not decide claims. For a claim, pre-authorisation or reimbursement, contact your insurer using the details in your policy documents.',
+      providers: SUPPORTED_PROVIDERS.map((provider) => ({ provider: provider.name })),
       generalAssistance: {
-        lifeComeInsuranceDesk: '+44 20 7946 0950',
-        email: 'insurance-support@lifecome.co.uk',
-        hours: 'Monday - Friday, 09:00 - 17:00',
+        message: 'For help with a linked policy, message the insurance support team from your LifeCome account.',
       },
     };
   }
@@ -346,10 +266,4 @@ export class InsuranceService {
     return map[code] ?? code;
   }
 
-  private async ensureSeedData() {
-    const count = await this.db.select().from(insuranceProducts).limit(1);
-    if (count.length === 0) {
-      await this.db.insert(insuranceProducts).values(DEFAULT_INSURANCE_PRODUCTS);
-    }
-  }
 }

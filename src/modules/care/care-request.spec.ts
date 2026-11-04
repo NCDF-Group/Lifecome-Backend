@@ -142,3 +142,29 @@ describe('CareService care proposals', () => {
     await expect(service.acceptArrangement('account-1', 'arr-1')).rejects.toMatchObject({ code: 'ARRANGEMENT_NOT_PENDING' });
   });
 });
+
+describe('care plan schedule', () => {
+  const proposal = { serviceType: 'Help at home', visitsPerWeek: 3, visitDurationMinutes: 120, hourlyRatePence: 3000 };
+
+  it('keeps visit days in week order and accepts a 24-hour start time', () => {
+    const parsed = CreateCareProposalSchema.parse({ ...proposal, visitDays: ['friday', 'monday', 'wednesday'], visitStartTime: '09:00' });
+    expect(parsed.visitDays).toEqual(['monday', 'wednesday', 'friday']);
+    expect(parsed.visitStartTime).toBe('09:00');
+  });
+
+  it('rejects a repeated day or a time that is not 24-hour', () => {
+    expect(CreateCareProposalSchema.safeParse({ ...proposal, visitDays: ['monday', 'monday'] }).success).toBe(false);
+    expect(CreateCareProposalSchema.safeParse({ ...proposal, visitStartTime: '9am' }).success).toBe(false);
+    expect(CreateCareProposalSchema.safeParse({ ...proposal, visitStartTime: '24:00' }).success).toBe(false);
+  });
+
+  it('stores the schedule on the proposed arrangement', async () => {
+    const { db, writes } = fakeDb();
+    const service = new CareService(db, patients);
+    vi.spyOn(service, 'adminGetAssessmentRequest').mockResolvedValue(baseRequest as never);
+
+    await service.adminCreateProposal(REQUEST_ID, { ...proposal, visitDays: ['monday', 'wednesday', 'friday'], visitStartTime: '09:00' });
+
+    expect(writes[0].values).toMatchObject({ visitDays: ['monday', 'wednesday', 'friday'], visitStartTime: '09:00' });
+  });
+});

@@ -52,6 +52,9 @@ export const careArrangements = pgTable('care_arrangements', {
   visitDurationMinutes: integer('visit_duration_minutes'),
   hourlyRatePence: integer('hourly_rate_pence'),
   weeklyTotalPence: integer('weekly_total_pence'),
+  // When visits happen, shown on the patient's care plan: weekdays ('monday'...) and a start time ('09:00', UK time)
+  visitDays: jsonb('visit_days').$type<string[]>(),
+  visitStartTime: text('visit_start_time'),
   /** When the patient accepted the care agreement; the arrangement becomes active then */
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   fundingBasis: text('funding_basis').notNull().default('Self-funded'),

@@ -2,11 +2,16 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
 
 import { DRIZZLE, type Database } from '../../db/client';
-import { insurancePolicies, patients } from '../../db/schema';
+import { insuranceEnquiries, insurancePolicies, patients } from '../../db/schema';
 import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { AuditService } from '../audit/audit.service';
-import type { ListInsurancePoliciesQueryDto, VerifyInsurancePolicyDto } from './dto/insurance.dto';
+import type {
+  ListInsuranceEnquiriesQueryDto,
+  ListInsurancePoliciesQueryDto,
+  UpdateInsuranceEnquiryDto,
+  VerifyInsurancePolicyDto,
+} from './dto/insurance.dto';
 
 const patientName = sql<string>`${patients.firstName} || ' ' || ${patients.lastName}`;
 
@@ -89,6 +94,52 @@ export class InsuranceAdminService {
       resourceType: 'insurance_policy',
       resourceId: id,
       metadata: { decision: input.decision },
+    });
+    return updated;
+  }
+
+  // --- Enquiries ---
+
+  async listEnquiries(query: ListInsuranceEnquiriesQueryDto) {
+    const where: SQL | undefined = query.status ? eq(insuranceEnquiries.status, query.status) : undefined;
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select({ enquiry: insuranceEnquiries, patientName })
+        .from(insuranceEnquiries)
+        .innerJoin(patients, eq(insuranceEnquiries.patientId, patients.id))
+        .where(where)
+        .orderBy(sql`${insuranceEnquiries.status} <> 'submitted'`, asc(insuranceEnquiries.createdAt))
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize),
+      this.db.select({ total: count() }).from(insuranceEnquiries).where(where),
+    ]);
+    return paginate(
+      items.map(({ enquiry, patientName: name }) => ({ ...enquiry, patientName: name })),
+      total,
+      query.page,
+      query.pageSize,
+    );
+  }
+
+  /** Records that the team has contacted the patient, or closed the enquiry. A closed enquiry stays closed. */
+  async updateEnquiry(staffId: string, id: string, input: UpdateInsuranceEnquiryDto) {
+    const [enquiry] = await this.db.select().from(insuranceEnquiries).where(eq(insuranceEnquiries.id, id));
+    if (!enquiry) throw new NotFoundAppException('Insurance enquiry');
+    if (enquiry.status === 'closed') {
+      throw new AppException('ENQUIRY_CLOSED', 'This enquiry is already closed.', HttpStatus.CONFLICT);
+    }
+    const [updated] = await this.db
+      .update(insuranceEnquiries)
+      .set({ status: input.status, updatedAt: new Date() })
+      .where(eq(insuranceEnquiries.id, id))
+      .returning();
+    await this.audit.record({
+      actorType: 'staff',
+      actorId: staffId,
+      action: 'admin_action',
+      resourceType: 'insurance_enquiry',
+      resourceId: id,
+      metadata: { status: input.status },
     });
     return updated;
   }

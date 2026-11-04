@@ -464,6 +464,8 @@ export class CareService {
           visitDurationMinutes: input.visitDurationMinutes,
           hourlyRatePence: input.hourlyRatePence,
           weeklyTotalPence,
+          visitDays: input.visitDays ?? null,
+          visitStartTime: input.visitStartTime ?? null,
           status: 'review_pending',
           startDate: input.proposedStartDate ? new Date(`${input.proposedStartDate}T00:00:00Z`) : null,
         })
