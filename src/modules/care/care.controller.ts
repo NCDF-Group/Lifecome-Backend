@@ -97,6 +97,16 @@ export class CareController {
     return this.careService.requestChangeArrangement(account.sub, id, body);
   }
 
+  /** The patient agrees to a proposed care package after reviewing the care agreement. */
+  @UseGuards(PatientAuthGuard)
+  @Post('arrangements/:id/accept')
+  acceptArrangement(
+    @CurrentPatientAccount() account: PatientAccountToken,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.careService.acceptArrangement(account.sub, id);
+  }
+
   // --- Scheduled Care Visits ---
 
   @UseGuards(PatientAuthGuard)

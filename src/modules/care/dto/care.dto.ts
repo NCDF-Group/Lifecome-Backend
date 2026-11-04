@@ -1,6 +1,17 @@
 import { createZodDto } from '../../../common/validation/zod-dto';
 import { z } from 'zod';
 
+import { PaginationQuerySchema } from '../../../common/dto/pagination.dto';
+
+export const CARE_PREFERRED_DAYS = ['weekdays', 'mon_wed_fri', 'tue_thu', 'weekends', 'every_day', 'flexible'] as const;
+export const CARE_PREFERRED_TIMES = ['morning', 'afternoon', 'evening', 'overnight', 'flexible'] as const;
+export const CARE_START_WINDOWS = ['asap', 'two_weeks', 'one_month', 'not_sure'] as const;
+export const CARE_ASSESSMENT_FORMATS = ['telephone', 'video', 'home_visit'] as const;
+export const CARE_REQUEST_STATUSES = ['submitted', 'under_review', 'assessment_scheduled', 'completed', 'cancelled'] as const;
+
+// UK number, written as 07700 900123 or +44 7700 900123
+const UK_PHONE = /^(?:\+44|0)\d{9,10}$/;
+
 export const CareAssessmentRequestSchema = z.object({
   forWhom: z.enum(['myself', 'someone_else']).default('myself'),
   recipientName: z.string().max(200).optional(),
@@ -12,6 +23,16 @@ export const CareAssessmentRequestSchema = z.object({
   preferredContactTimes: z.string().max(200).optional(),
   accessibilityNeeds: z.string().max(1000).optional(),
   additionalNotes: z.string().max(2000).optional(),
+  // When support would help. Optional so older clients that don't ask keep working.
+  preferredDays: z.enum(CARE_PREFERRED_DAYS).optional(),
+  preferredTime: z.enum(CARE_PREFERRED_TIMES).optional(),
+  startWindow: z.enum(CARE_START_WINDOWS).optional(),
+  contactNumber: z
+    .string()
+    .transform((value) => value.replace(/[\s()-]/g, ''))
+    .pipe(z.string().regex(UK_PHONE, 'Enter a UK phone number.'))
+    .optional(),
+  contactConsent: z.boolean().default(false),
 });
 export class CareAssessmentRequestDto extends createZodDto(CareAssessmentRequestSchema) {}
 
@@ -39,3 +60,34 @@ export const CareUrgentReportSchema = z.object({
   description: z.string().min(5).max(2000),
 });
 export class CareUrgentReportDto extends createZodDto(CareUrgentReportSchema) {}
+
+// --- Staff (admin/care) ---
+
+export const ListCareAssessmentRequestsQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(CARE_REQUEST_STATUSES).optional(),
+});
+export class ListCareAssessmentRequestsQueryDto extends createZodDto(ListCareAssessmentRequestsQuerySchema) {}
+
+/** Moves a request on, or books its assessment. Booking a time marks it assessment_scheduled. */
+export const UpdateCareAssessmentRequestSchema = z
+  .object({
+    status: z.enum(['under_review', 'assessment_scheduled', 'completed', 'cancelled']).optional(),
+    scheduledAssessmentAt: z.string().datetime({ offset: true }).optional(),
+    coordinatorName: z.string().trim().min(1).max(200).optional(),
+    assessmentFormat: z.enum(CARE_ASSESSMENT_FORMATS).optional(),
+    nextAction: z.string().trim().min(1).max(500).optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), 'Nothing to update.');
+export class UpdateCareAssessmentRequestDto extends createZodDto(UpdateCareAssessmentRequestSchema) {}
+
+/** A coordinator's proposed care package, shown to the patient for review. */
+export const CreateCareProposalSchema = z.object({
+  serviceType: z.string().trim().min(1).max(200),
+  visitsPerWeek: z.number().int().min(1).max(28),
+  visitDurationMinutes: z.number().int().min(15).max(24 * 60),
+  hourlyRatePence: z.number().int().min(0).max(100_000),
+  proposedStartDate: z.string().date().optional(),
+  scheduleDescription: z.string().trim().min(1).max(500).optional(),
+  fundingBasis: z.string().trim().min(1).max(200).optional(),
+});
+export class CreateCareProposalDto extends createZodDto(CreateCareProposalSchema) {}
