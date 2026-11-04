@@ -45,7 +45,7 @@ export class StaffController {
   @AllowClinician()
   @Patch('me')
   updateMe(@CurrentStaff() staff: StaffTokenPayload, @Body() body: UpdateOwnProfileDto): Promise<StaffSummary> {
-    return this.staff.update(staff.sub, body);
+    return this.staff.updateOwnProfile(staff.sub, body);
   }
 
   @AllowClinician()
@@ -67,10 +67,11 @@ export class StaffController {
     return this.staff.removeAvatar(staff.sub);
   }
 
+  /** Master admin only - there is no other way to create a staff account. */
   @Roles('platform_administrator')
   @Post()
-  create(@Body() body: CreateStaffDto): Promise<StaffSummary> {
-    return this.staff.create(body);
+  create(@CurrentStaff() staff: StaffTokenPayload, @Body() body: CreateStaffDto): Promise<StaffSummary> {
+    return this.staff.create(staff.sub, body);
   }
 
   @Get()
@@ -91,9 +92,14 @@ export class StaffController {
     return this.staff.getById(id);
   }
 
+  /** Master admin only: assigns roles, suspends or reactivates. The master's own account is protected. */
   @Roles('platform_administrator')
   @Patch(':id')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateStaffDto): Promise<StaffSummary> {
-    return this.staff.update(id, body);
+  update(
+    @CurrentStaff() staff: StaffTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateStaffDto,
+  ): Promise<StaffSummary> {
+    return this.staff.update(staff.sub, id, body);
   }
 }

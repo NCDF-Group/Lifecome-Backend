@@ -1,6 +1,8 @@
 import { createZodDto } from '../../../common/validation/zod-dto';
 import { z } from 'zod';
 
+import { PaginationQuerySchema } from '../../../common/dto/pagination.dto';
+
 export const ListProductsQuerySchema = z.object({
   category: z.string().optional(),
   search: z.string().optional(),
@@ -34,3 +36,17 @@ export const CheckoutOrderSchema = z.object({
   paymentReference: z.string().optional(),
 });
 export class CheckoutOrderDto extends createZodDto(CheckoutOrderSchema) {}
+
+// --- Staff (admin/shop) ---
+
+export const SHOP_ORDER_STATUSES = ['pending', 'processing', 'dispatched', 'delivered', 'cancelled'] as const;
+
+export const ListShopOrdersQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(SHOP_ORDER_STATUSES).optional(),
+});
+export class ListShopOrdersQueryDto extends createZodDto(ListShopOrdersQuerySchema) {}
+
+export const UpdateShopOrderStatusSchema = z.object({
+  status: z.enum(['processing', 'dispatched', 'delivered', 'cancelled']),
+});
+export class UpdateShopOrderStatusDto extends createZodDto(UpdateShopOrderStatusSchema) {}

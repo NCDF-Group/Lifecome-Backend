@@ -91,3 +91,63 @@ export const CreateCareProposalSchema = z.object({
   fundingBasis: z.string().trim().min(1).max(200).optional(),
 });
 export class CreateCareProposalDto extends createZodDto(CreateCareProposalSchema) {}
+
+export const CARE_ARRANGEMENT_STATUSES = ['review_pending', 'active', 'paused', 'completed', 'cancelled'] as const;
+export const CARE_VISIT_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled', 'missed'] as const;
+export const CARE_URGENT_REPORT_STATUSES = ['reported', 'in_investigation', 'resolved'] as const;
+
+const atLeastOneField = (body: Record<string, unknown>) => Object.values(body).some((value) => value !== undefined);
+
+export const ListCareArrangementsQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(CARE_ARRANGEMENT_STATUSES).optional(),
+});
+export class ListCareArrangementsQueryDto extends createZodDto(ListCareArrangementsQuerySchema) {}
+
+/** Pauses, resumes, ends or cancels an arrangement. Only the patient's acceptance makes a proposal active. */
+export const UpdateCareArrangementSchema = z
+  .object({
+    status: z.enum(['active', 'paused', 'completed', 'cancelled']).optional(),
+    reviewDate: z.string().date().optional(),
+    careTeamContact: z.string().trim().min(1).max(200).optional(),
+  })
+  .refine(atLeastOneField, 'Nothing to update.');
+export class UpdateCareArrangementDto extends createZodDto(UpdateCareArrangementSchema) {}
+
+/** A visit booked under an active arrangement. The urgent contact is required so no visit carries a placeholder number. */
+export const CreateCareVisitSchema = z.object({
+  careWorkerName: z.string().trim().min(1).max(200),
+  scheduledStartsAt: z.string().datetime({ offset: true }),
+  durationMinutes: z.number().int().min(15).max(24 * 60).optional(),
+  address: z.string().trim().min(5).max(300),
+  postcode: z.string().trim().min(2).max(20),
+  urgentContactPhone: z.string().trim().min(5).max(40),
+  notes: z.string().trim().max(1000).optional(),
+});
+export class CreateCareVisitDto extends createZodDto(CreateCareVisitSchema) {}
+
+export const ListCareVisitsQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(CARE_VISIT_STATUSES).optional(),
+  arrangementId: z.uuid().optional(),
+});
+export class ListCareVisitsQueryDto extends createZodDto(ListCareVisitsQuerySchema) {}
+
+export const UpdateCareVisitSchema = z
+  .object({
+    status: z.enum(['in_progress', 'completed', 'cancelled', 'missed']).optional(),
+    careWorkerName: z.string().trim().min(1).max(200).optional(),
+    scheduledStartsAt: z.string().datetime({ offset: true }).optional(),
+    durationMinutes: z.number().int().min(15).max(24 * 60).optional(),
+    notes: z.string().trim().max(1000).optional(),
+  })
+  .refine(atLeastOneField, 'Nothing to update.');
+export class UpdateCareVisitDto extends createZodDto(UpdateCareVisitSchema) {}
+
+export const ListCareUrgentReportsQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(CARE_URGENT_REPORT_STATUSES).optional(),
+});
+export class ListCareUrgentReportsQueryDto extends createZodDto(ListCareUrgentReportsQuerySchema) {}
+
+export const UpdateCareUrgentReportSchema = z.object({
+  status: z.enum(['in_investigation', 'resolved']),
+});
+export class UpdateCareUrgentReportDto extends createZodDto(UpdateCareUrgentReportSchema) {}
