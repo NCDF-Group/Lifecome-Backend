@@ -18,8 +18,16 @@ export const careAssessmentRequests = pgTable('care_assessment_requests', {
   preferredContactTimes: text('preferred_contact_times'),
   accessibilityNeeds: text('accessibility_needs'),
   additionalNotes: text('additional_notes'),
+  // When support would help (step 3 of the request). Codes: see CareAssessmentRequestSchema.
+  preferredDays: text('preferred_days'),
+  preferredTime: text('preferred_time'),
+  startWindow: text('start_window'),
+  contactNumber: text('contact_number'),
+  contactConsent: boolean('contact_consent').notNull().default(false),
   status: text('status').notNull().default('submitted'), // 'submitted' | 'under_review' | 'assessment_scheduled' | 'completed' | 'cancelled'
   scheduledAssessmentAt: timestamp('scheduled_assessment_at', { withTimezone: true }),
+  coordinatorName: text('coordinator_name'),
+  assessmentFormat: text('assessment_format'), // 'telephone' | 'video' | 'home_visit'
   responsibleTeam: text('responsible_team').notNull().default('LifeCome Care Operations'),
   nextAction: text('next_action').notNull().default('Our care coordinator will contact you to review your request and confirm assessment timing.'),
   contactRoute: text('contact_route').notNull().default('+44 20 7946 0912 / care@lifecome.co.uk'),
@@ -39,6 +47,16 @@ export const careArrangements = pgTable('care_arrangements', {
   serviceType: text('service_type').notNull(),
   scheduleDescription: text('schedule_description').notNull(),
   chargesDescription: text('charges_description').notNull(),
+  // Structured terms behind the descriptions, set when a coordinator drafts the proposal
+  visitsPerWeek: integer('visits_per_week'),
+  visitDurationMinutes: integer('visit_duration_minutes'),
+  hourlyRatePence: integer('hourly_rate_pence'),
+  weeklyTotalPence: integer('weekly_total_pence'),
+  // When visits happen, shown on the patient's care plan: weekdays ('monday'...) and a start time ('09:00', UK time)
+  visitDays: jsonb('visit_days').$type<string[]>(),
+  visitStartTime: text('visit_start_time'),
+  /** When the patient accepted the care agreement; the arrangement becomes active then */
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   fundingBasis: text('funding_basis').notNull().default('Self-funded'),
   careTeamContact: text('care_team_contact').notNull().default('care-team@lifecome.co.uk'),
   status: text('status').notNull().default('active'), // 'active' | 'review_pending' | 'paused' | 'completed' | 'cancelled'

@@ -1,9 +1,10 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { customAlphabet } from 'nanoid';
 
 import { DRIZZLE, type Database } from '../../db/client';
-import { careArrangements, careAssessmentRequests, careUrgentReports, careVisits } from '../../db/schema';
+import { careArrangements, careAssessmentRequests, careUrgentReports, careVisits, patients } from '../../db/schema';
+import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { PatientService } from '../patient/patient.service';
 import type {
@@ -11,8 +12,25 @@ import type {
   CareAssessmentRequestDto,
   CareUrgentReportDto,
   ChangeCareVisitDto,
+  CreateCareProposalDto,
+  ListCareAssessmentRequestsQueryDto,
   RequestChangeCareArrangementDto,
+  UpdateCareAssessmentRequestDto,
 } from './dto/care.dto';
+
+const patientName = sql<string>`${patients.firstName} || ' ' || ${patients.lastName}`;
+
+const formatPounds = (pence: number) =>
+  new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100);
+
+const formatDuration = (minutes: number) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const parts = [hours && `${hours} hour${hours === 1 ? '' : 's'}`, rest && `${rest} minutes`].filter(Boolean);
+  return parts.join(' ');
+};
+
+const NOT_PENDING = 'This care arrangement is not waiting for your agreement.';
 
 const nanoidRef = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 8);
 
@@ -160,6 +178,11 @@ export class CareService {
         preferredContactTimes: input.preferredContactTimes ?? null,
         accessibilityNeeds: input.accessibilityNeeds ?? null,
         additionalNotes: input.additionalNotes ?? null,
+        preferredDays: input.preferredDays ?? null,
+        preferredTime: input.preferredTime ?? null,
+        startWindow: input.startWindow ?? null,
+        contactNumber: input.contactNumber ?? null,
+        contactConsent: input.contactConsent,
         status: 'submitted',
       })
       .returning();
@@ -261,6 +284,23 @@ export class CareService {
     };
   }
 
+  /** The patient accepts a proposed care package, which makes the arrangement active. */
+  async acceptArrangement(accountId: string, id: string) {
+    const arrangement = await this.getArrangement(accountId, id);
+    if (arrangement.status !== 'review_pending') {
+      throw new AppException('ARRANGEMENT_NOT_PENDING', NOT_PENDING, HttpStatus.CONFLICT);
+    }
+    const now = new Date();
+    // The status check in the update stops a double accept racing past the check above
+    const [updated] = await this.db
+      .update(careArrangements)
+      .set({ status: 'active', acceptedAt: now, updatedAt: now })
+      .where(and(eq(careArrangements.id, id), eq(careArrangements.status, 'review_pending')))
+      .returning();
+    if (!updated) throw new AppException('ARRANGEMENT_NOT_PENDING', NOT_PENDING, HttpStatus.CONFLICT);
+    return updated;
+  }
+
   async listVisits(accountId: string) {
     const patient = await this.patients.getByUserAccountId(accountId);
     if (!patient) return [];
@@ -331,6 +371,111 @@ export class CareService {
       urgentHelpline: '+44 20 7946 0999',
       confirmation: 'Urgent operational notification received. On-call care manager notified immediately.',
     };
+  }
+
+  // --- Staff (admin/care) ---
+
+  async adminListAssessmentRequests(query: ListCareAssessmentRequestsQueryDto) {
+    const where: SQL | undefined = query.status ? eq(careAssessmentRequests.status, query.status) : undefined;
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select({ request: careAssessmentRequests, patientName })
+        .from(careAssessmentRequests)
+        .innerJoin(patients, eq(careAssessmentRequests.patientId, patients.id))
+        .where(where)
+        .orderBy(desc(careAssessmentRequests.createdAt))
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize),
+      this.db.select({ total: count() }).from(careAssessmentRequests).where(where),
+    ]);
+    return paginate(
+      items.map(({ request, patientName: name }) => ({ ...request, patientName: name })),
+      total,
+      query.page,
+      query.pageSize,
+    );
+  }
+
+  async adminGetAssessmentRequest(id: string) {
+    const [request] = await this.db.select().from(careAssessmentRequests).where(eq(careAssessmentRequests.id, id));
+    if (!request) throw new NotFoundAppException('Care assessment request');
+    const arrangements = await this.db
+      .select()
+      .from(careArrangements)
+      .where(eq(careArrangements.requestId, id))
+      .orderBy(desc(careArrangements.createdAt));
+    return { ...request, arrangements };
+  }
+
+  async adminUpdateAssessmentRequest(id: string, input: UpdateCareAssessmentRequestDto) {
+    const request = await this.adminGetAssessmentRequest(id);
+    if (request.status === 'cancelled') {
+      throw new AppException('REQUEST_CANCELLED', 'This care request has been cancelled.', HttpStatus.CONFLICT);
+    }
+    // Booking a time is what schedules the assessment, unless staff set a status themselves
+    const status = input.status ?? (input.scheduledAssessmentAt ? 'assessment_scheduled' : undefined);
+    if (status === 'assessment_scheduled' && !input.scheduledAssessmentAt && !request.scheduledAssessmentAt) {
+      throw new AppException('ASSESSMENT_TIME_REQUIRED', 'Give the assessment time to schedule it.');
+    }
+    const [updated] = await this.db
+      .update(careAssessmentRequests)
+      .set({
+        ...(status && { status }),
+        ...(input.scheduledAssessmentAt && { scheduledAssessmentAt: new Date(input.scheduledAssessmentAt) }),
+        ...(input.coordinatorName && { coordinatorName: input.coordinatorName }),
+        ...(input.assessmentFormat && { assessmentFormat: input.assessmentFormat }),
+        ...(input.nextAction && { nextAction: input.nextAction }),
+        updatedAt: new Date(),
+      })
+      .where(eq(careAssessmentRequests.id, id))
+      .returning();
+    return updated;
+  }
+
+  /** Drafts the care package for the patient to review, and marks the assessment complete. */
+  async adminCreateProposal(id: string, input: CreateCareProposalDto) {
+    const request = await this.adminGetAssessmentRequest(id);
+    if (request.status === 'cancelled') {
+      throw new AppException('REQUEST_CANCELLED', 'This care request has been cancelled.', HttpStatus.CONFLICT);
+    }
+    if (request.arrangements.some((arrangement) => ['review_pending', 'active', 'paused'].includes(arrangement.status))) {
+      throw new AppException(
+        'PROPOSAL_EXISTS',
+        'This request already has a proposal waiting for the patient or an arrangement in place.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const weeklyTotalPence = Math.round((input.visitsPerWeek * input.visitDurationMinutes * input.hourlyRatePence) / 60);
+    const visits = `${input.visitsPerWeek} visit${input.visitsPerWeek === 1 ? '' : 's'} per week`;
+
+    return this.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(careArrangements)
+        .values({
+          patientId: request.patientId,
+          requestId: request.id,
+          planReference: `CARE-PLAN-${nanoidRef()}`,
+          serviceType: input.serviceType,
+          scheduleDescription: input.scheduleDescription ?? `${visits}, ${formatDuration(input.visitDurationMinutes)} each`,
+          chargesDescription: `${formatPounds(input.hourlyRatePence)} per hour, ${formatPounds(weeklyTotalPence)} per week`,
+          ...(input.fundingBasis && { fundingBasis: input.fundingBasis }),
+          visitsPerWeek: input.visitsPerWeek,
+          visitDurationMinutes: input.visitDurationMinutes,
+          hourlyRatePence: input.hourlyRatePence,
+          weeklyTotalPence,
+          visitDays: input.visitDays ?? null,
+          visitStartTime: input.visitStartTime ?? null,
+          status: 'review_pending',
+          startDate: input.proposedStartDate ? new Date(`${input.proposedStartDate}T00:00:00Z`) : null,
+        })
+        .returning();
+      await tx
+        .update(careAssessmentRequests)
+        .set({ status: 'completed', updatedAt: new Date() })
+        .where(eq(careAssessmentRequests.id, request.id));
+      return created;
+    });
   }
 
   private formatRequestStatus(status: string): string {

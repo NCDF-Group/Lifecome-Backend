@@ -21,6 +21,10 @@ export class PayerAdapterRegistry {
     this.adapters.set(adapter.payerCode, adapter);
   }
 
+  has(payerCode: string): boolean {
+    return this.adapters.has(payerCode);
+  }
+
   get(payerCode: string): PayerAdapter {
     const adapter = this.adapters.get(payerCode);
     if (!adapter) {

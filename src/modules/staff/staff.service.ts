@@ -14,6 +14,7 @@ import {
   type ChangeOwnPasswordDto,
   type CreateStaffDto,
   type ListStaffQueryDto,
+  type UpdateOwnProfileDto,
   type UpdateStaffDto,
   type UploadAvatarDto,
 } from './dto/staff.dto';
@@ -49,7 +50,26 @@ export class StaffService {
     return providerId;
   }
 
-  async create(input: CreateStaffDto): Promise<StaffSummary> {
+  /**
+   * Staff accounts are never self-created: only the master admin creates them and assigns roles.
+   * Checked against the database, not the token, so it holds even for a token minted before a change.
+   */
+  private async assertMaster(actorId: string): Promise<void> {
+    const [actor] = await this.db
+      .select({ isMaster: staffAccounts.isMaster, status: staffAccounts.status })
+      .from(staffAccounts)
+      .where(eq(staffAccounts.id, actorId));
+    if (!actor?.isMaster || actor.status !== 'active') {
+      throw new AppException(
+        'MASTER_ADMIN_REQUIRED',
+        'Only the master admin can create staff accounts or change roles.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+  }
+
+  async create(actorId: string, input: CreateStaffDto): Promise<StaffSummary> {
+    await this.assertMaster(actorId);
     const providerId = await this.resolveProviderId(input.role, input.providerId);
     const [existing] = await this.db.select().from(staffAccounts).where(eq(staffAccounts.email, input.email));
     if (existing) {
@@ -104,8 +124,18 @@ export class StaffService {
     return toSummary(account);
   }
 
-  async update(id: string, input: UpdateStaffDto): Promise<StaffSummary> {
+  async update(actorId: string, id: string, input: UpdateStaffDto): Promise<StaffSummary> {
+    await this.assertMaster(actorId);
     const current = await this.getById(id); // 404s early if missing
+    // The master can't be demoted or suspended from the console - that would leave nobody able to
+    // manage staff. Their own name and photo stay editable through `/admin/staff/me`.
+    if (current.isMaster) {
+      throw new AppException(
+        'MASTER_ADMIN_PROTECTED',
+        "The master admin's role and status can't be changed from the console.",
+        HttpStatus.CONFLICT,
+      );
+    }
     const patch: Partial<StaffAccount> = { ...input };
     if (input.role !== undefined || input.providerId !== undefined) {
       const role = input.role ?? current.role;
@@ -116,6 +146,17 @@ export class StaffService {
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(staffAccounts.id, id))
       .returning();
+    return toSummary(updated);
+  }
+
+  /** Self-service: anyone may change their own name. Role and status are the master admin's to set. */
+  async updateOwnProfile(id: string, input: UpdateOwnProfileDto): Promise<StaffSummary> {
+    const [updated] = await this.db
+      .update(staffAccounts)
+      .set({ fullName: input.fullName, updatedAt: new Date() })
+      .where(eq(staffAccounts.id, id))
+      .returning();
+    if (!updated) throw new NotFoundAppException('Staff account');
     return toSummary(updated);
   }
 

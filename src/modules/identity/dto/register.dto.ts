@@ -1,17 +1,14 @@
 import { createZodDto } from '../../../common/validation/zod-dto';
 import { z } from 'zod';
 
+import { UkMobileSchema } from '../../../common/validation/uk-phone';
+
 export const RegisterSchema = z.object({
   email: z.email(),
   firstName: z.string().min(1).max(100).optional(),
   lastName: z.string().min(1).max(100).optional(),
-  /** E.164-ish; loosely validated here. A patient contact number; verification uses email. */
-  phoneNumber: z
-    .string()
-    .min(8)
-    .max(20)
-    .regex(/^\+?[0-9]+$/, 'Phone number must contain only digits and an optional leading +')
-    .optional(),
+  /** A UK mobile number, stored as +447XXXXXXXXX. A patient contact number; verification uses email. */
+  phoneNumber: UkMobileSchema.optional(),
   password: z.string().min(8).max(200),
 });
 

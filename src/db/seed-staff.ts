@@ -8,10 +8,11 @@ import { hashPassword } from '../common/security/password';
 import { staffAccounts } from './schema';
 
 /**
- * Standalone bootstrap: `npm run db:seed:staff`. Creates the first `platform_administrator` so
- * someone can sign in and create every other staff account through the API — otherwise
- * `POST /admin/staff` is a chicken-and-egg problem (it requires a platform_administrator to call
- * it). Safe to re-run: does nothing if SEED_ADMIN_EMAIL already has an account.
+ * Standalone bootstrap: `npm run db:seed:staff`. Creates the master admin - the one
+ * `platform_administrator` who can create every other staff account and assign roles from the
+ * console. There is no sign-up anywhere: `POST /admin/staff` only works for the master, so without
+ * this there would be no way in. Safe to re-run: does nothing if SEED_ADMIN_EMAIL already has an
+ * account, and refuses to make a second master.
  */
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
@@ -30,12 +31,21 @@ async function main(): Promise<void> {
   const db = drizzle(sql, { schema: { staffAccounts } });
 
   const [existing] = await db.select().from(staffAccounts).where(eq(staffAccounts.email, email));
+  const [master] = await db
+    .select({ email: staffAccounts.email })
+    .from(staffAccounts)
+    .where(eq(staffAccounts.isMaster, true));
+
   if (existing) {
-    console.log(`Staff account ${email} already exists — nothing to do.`);
+    console.log(`Staff account ${email} already exists - nothing to do.`);
+  } else if (master) {
+    console.log(`The master admin is already ${master.email} - nothing to do. They create every other account.`);
   } else {
     const passwordHash = await hashPassword(password);
-    await db.insert(staffAccounts).values({ email, passwordHash, fullName, role: 'platform_administrator' });
-    console.log(`Created platform_administrator ${email}. Change its password after first sign-in.`);
+    await db
+      .insert(staffAccounts)
+      .values({ email, passwordHash, fullName, role: 'platform_administrator', isMaster: true });
+    console.log(`Created master admin ${email}. Change its password after first sign-in.`);
   }
 
   await sql.end();

@@ -1,4 +1,4 @@
-import { boolean, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { patients } from './patient.schema';
 
 /** Insurance products available to explore. */
@@ -30,14 +30,19 @@ export const insurancePolicies = pgTable('insurance_policies', {
   providerName: text('provider_name').notNull(),
   policyNumber: text('policy_number').notNull(),
   policyHolderName: text('policy_holder_name').notNull(),
+  /** Given by the patient so staff can match the policy with the insurer */
+  policyholderDateOfBirth: date('policyholder_date_of_birth'),
+  /** When the patient agreed to the policy being checked with the insurer */
+  verificationConsentAt: timestamp('verification_consent_at', { withTimezone: true }),
   verificationStatus: text('verification_status').notNull().default('verification_pending'),
   coverageDetails: jsonb('coverage_details').$type<Record<string, unknown>>(),
   startDate: timestamp('start_date', { withTimezone: true }),
   renewalDate: timestamp('renewal_date', { withTimezone: true }),
-  providerContactPhone: text('provider_contact_phone').notNull().default('+44 800 001 002'),
-  providerContactEmail: text('provider_contact_email').notNull().default('support@insurance-provider.co.uk'),
-  claimsProcedure: text('claims_procedure').notNull().default('Submit claims directly through provider portal or contact claims support line.'),
-  cancellationRoute: text('cancellation_route').notNull().default('Contact provider directly at least 14 days prior to monthly renewal.'),
+  // Set from the insurer when staff verify the policy; never filled with placeholders
+  providerContactPhone: text('provider_contact_phone'),
+  providerContactEmail: text('provider_contact_email'),
+  claimsProcedure: text('claims_procedure'),
+  cancellationRoute: text('cancellation_route'),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -62,4 +67,26 @@ export const insuranceCoverChecks = pgTable('insurance_cover_checks', {
   preAuthRequired: boolean('pre_auth_required').notNull().default(false),
   notes: text('notes'),
   checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Enquiries about taking out cover, handled by the LifeCome insurance team.
+ * Status: 'submitted' | 'contacted' | 'closed'
+ */
+export const insuranceEnquiries = pgTable('insurance_enquiries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  patientId: uuid('patient_id')
+    .notNull()
+    .references(() => patients.id, { onDelete: 'cascade' }),
+  reference: text('reference').notNull().unique(),
+  interest: text('interest').notNull(), // 'health_insurance' | 'care_cover' | 'personal_protection'
+  forWhom: text('for_whom').notNull(), // 'myself' | 'someone_else'
+  contactName: text('contact_name').notNull(),
+  contactEmail: text('contact_email').notNull(),
+  contactPhone: text('contact_phone').notNull(),
+  /** When the patient agreed to share these details with the insurance team */
+  consentAt: timestamp('consent_at', { withTimezone: true }).notNull(),
+  status: text('status').notNull().default('submitted'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

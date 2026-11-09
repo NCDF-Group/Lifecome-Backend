@@ -13,8 +13,8 @@ import { ApiTags } from '@nestjs/swagger';
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
 import {
   CheckServiceCoverDto,
+  CreateInsuranceEnquiryDto,
   LinkInsurancePolicyDto,
-  RequestInsuranceQuoteDto,
 } from './dto/insurance.dto';
 import { InsuranceService } from './insurance.service';
 
@@ -48,10 +48,20 @@ export class InsuranceController {
     return this.insurance.getProductById(id);
   }
 
-  /** Request a quote and continuation to authorized underwriter. */
-  @Post('quotes')
-  requestQuote(@Body() body: RequestInsuranceQuoteDto) {
-    return this.insurance.requestQuote(body);
+  /** Ask the LifeCome insurance team about taking out cover. */
+  @UseGuards(PatientAuthGuard)
+  @Post('enquiries')
+  createEnquiry(
+    @CurrentPatientAccount() account: PatientAccountToken,
+    @Body() body: CreateInsuranceEnquiryDto,
+  ) {
+    return this.insurance.createEnquiry(account.sub, body);
+  }
+
+  @UseGuards(PatientAuthGuard)
+  @Get('enquiries')
+  listMyEnquiries(@CurrentPatientAccount() account: PatientAccountToken) {
+    return this.insurance.listMyEnquiries(account.sub);
   }
 
   /** List supported insurance providers for policy linking. */

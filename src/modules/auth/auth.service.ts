@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
+import { AppConfigService } from '../../common/config/configuration';
 import { AppException } from '../../common/errors/app-exception';
 import { StaffService, type StaffSummary } from '../staff/staff.service';
 import type { StaffLoginDto } from './dto/auth.dto';
@@ -14,7 +15,9 @@ export interface StaffSession {
 }
 
 /**
- * Staff sign-in (`/admin/auth/login`) — separate from `IdentityModule`'s patient phone+OTP flow.
+ * Staff sign-in (`/admin/auth/login`) — separate from `IdentityModule`'s patient sign-in. Only a
+ * `staff_accounts` row can sign in here: patient accounts (`user_accounts`) are never looked up, so
+ * a patient's email and password get the same "incorrect" answer as any unknown login.
  * `Lifecome-admin`'s `/login` page posts here once wired up (see that app's README, "Known gap:
  * admin auth").
  */
@@ -23,6 +26,7 @@ export class AuthService {
   constructor(
     private readonly staff: StaffService,
     private readonly jwt: JwtService,
+    private readonly config: AppConfigService,
   ) {}
 
   async login(input: StaffLoginDto): Promise<StaffSession> {
@@ -31,7 +35,11 @@ export class AuthService {
       throw new AppException('INVALID_CREDENTIALS', 'Email or password is incorrect.', HttpStatus.UNAUTHORIZED);
     }
 
-    const accessToken = await this.jwt.signAsync({ sub: account.id, email: account.email, role: account.role });
+    // Signed with the staff secret explicitly, so this can never mint a token with the patient one
+    const accessToken = await this.jwt.signAsync(
+      { sub: account.id, email: account.email, role: account.role },
+      { secret: this.config.staffJwtSecret, expiresIn: TOKEN_TTL_SECONDS },
+    );
     return { accessToken, expiresIn: TOKEN_TTL_SECONDS, staff: account };
   }
 }

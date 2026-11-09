@@ -2,6 +2,21 @@ import { createZodDto } from '../../../common/validation/zod-dto';
 import { PaginationQuerySchema } from '../../../common/dto/pagination.dto';
 import { z } from 'zod';
 
+import { UK_MOBILE_MESSAGE, toUkMobile } from '../../../common/validation/uk-phone';
+
+/**
+ * The patient's mobile number: a UK mobile, stored as +447XXXXXXXXX. A +234 number is still accepted
+ * so accounts registered in Nigeria before the service became UK-only can keep saving their profile.
+ */
+const ProfilePhoneSchema = z.string().transform((value, ctx) => {
+  const ukMobile = toUkMobile(value);
+  if (ukMobile) return ukMobile;
+  const compact = value.replace(/[\s()-]/g, '');
+  if (/^\+234\d{10}$/.test(compact)) return compact;
+  ctx.addIssue({ code: 'custom', message: UK_MOBILE_MESSAGE });
+  return z.NEVER;
+});
+
 export const ListPatientsQuerySchema = PaginationQuerySchema.extend({
   search: z.string().min(1).max(200).optional(),
 });
@@ -34,7 +49,7 @@ export class UpdatePatientProfileDto extends createZodDto(UpdatePatientProfileSc
 /** `PUT /me/profile` - the signed-in patient creates or updates their own profile. */
 export const UpsertMyProfileSchema = CreatePatientProfileSchema.omit({ userAccountId: true }).extend({
   firstName: z.string().max(100).optional().nullable().or(z.literal('')),
-  phoneNumber: z.string().min(8).max(20).regex(/^\+?[0-9]+$/).nullable().optional(),
+  phoneNumber: ProfilePhoneSchema.nullable().optional(),
 });
 export class UpsertMyProfileDto extends createZodDto(UpsertMyProfileSchema) {}
 

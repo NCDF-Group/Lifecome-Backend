@@ -325,19 +325,31 @@ the service. Staff/operations-console auth, by contrast, is real — see "Operat
 above — but it too is scrypt + hand-rolled JWT rather than a managed identity provider, which is
 fine for this scaffold but worth revisiting before a real production rollout.
 
+## Where the service runs
+
+LifeCome Live currently runs in the United Kingdom only. Prices and payments are in GBP, held in pence
+(`clinical_services.base_price_kobo` and `payment_transactions.amount_kobo` keep their old names), and
+appointment notifications use UK time. No payment gateway is chosen yet, and the `paystack` and
+`flutterwave` options on `/payments/intents` predate this, so a gateway that takes GBP is still to be added.
+
 ## Who can call what
 
 Every route is behind one of three guards - nothing patient or clinical is open to the internet:
 
 | Caller | Token | Routes |
 |---|---|---|
-| **Patient** (the mobile app) | `SESSION_JWT_SECRET` JWT from `/identity/login` | `/me/*` (profile, photo), `/appointments`, `/message-threads`, `/providers`, `/clinical-services`, `/scheduling/*`, `/payments/intents`, `/consultation`, `/payers`, `/eligibility` |
+| **Patient** (the mobile app) | `SESSION_JWT_SECRET` JWT from `/identity/login` | `/me/*` (profile, photo), `/appointments`, `/message-threads`, `/providers`, `/clinical-services`, `/scheduling/*`, `/payments/intents`, `/consultation`, `/payers`, `/eligibility`, `/wellbeing/plan`, `/wellbeing/check-ins` |
 | **Staff** (operations console) | `STAFF_JWT_SECRET` JWT from `/admin/auth/login` | `/admin/*`, plus clinical writes and provider/slot/catalogue management, limited by `@Roles(...)` |
 | **Clinician** (a staff role) | same as staff | `/clinician/*` only - `RolesGuard` refuses a clinician every other staff route unless it opts in with `@AllowClinician()` |
 
 Patient routes always act on the patient in the session token - there is no patient id in any URL or
 body, so one patient can never read or change another's data (someone else's appointment or thread is
 reported as "not found"). Idempotency keys are scoped to the caller.
+
+Wellbeing check-ins are read by staff at `/admin/wellbeing/check-ins` (platform and clinical administrators
+only). The list leaves out the patient's answers and puts the lowest ratings first; opening one returns the
+answers and records who read them in the audit log. Nothing alerts staff to a new check-in, so the queue has
+to be checked, and patients must never be told a check-in is monitored around the clock.
 
 `POST /payments/webhook` is off until `PAYMENT_WEBHOOK_SECRET` is set (then it needs `x-webhook-secret`).
 While no payment gateway is wired into the app, set `ALLOW_SELF_CONFIRM_BOOKINGS=true` so patients can

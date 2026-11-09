@@ -17,7 +17,7 @@ export const patients = pgTable('patients', {
   sex: text('sex'),
   city: text('city'),
   state: text('state'),
-  country: text('country').notNull().default('NG'),
+  country: text('country').notNull().default('GB'),
   address: text('address'),
   bloodGroup: text('blood_group'),
   genotype: text('genotype'),

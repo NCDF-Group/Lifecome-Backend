@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { boolean, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
 import { staffAccountStatusEnum, staffRoleEnum } from './enums';
@@ -22,6 +23,9 @@ export const staffAccounts = pgTable(
      * bookings) this login works as. Null for every other role. */
     providerId: uuid('provider_id').references(() => providers.id, { onDelete: 'set null' }),
     status: staffAccountStatusEnum('status').notNull().default('active'),
+    /** The one master admin: the only account that can create staff accounts and change roles or
+     * status. Set by `db:seed:staff` (or migration 0016 for an existing database), never via the API. */
+    isMaster: boolean('is_master').notNull().default(false),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
     /** Set when a profile photo exists (the bytes are in `staffAvatars`); doubles as a cache-buster
      * for the image URL so a new upload isn't hidden behind the old one in the browser cache. */
@@ -29,7 +33,11 @@ export const staffAccounts = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex('staff_accounts_email_idx').on(table.email)],
+  (table) => [
+    uniqueIndex('staff_accounts_email_idx').on(table.email),
+    // At most one master admin can ever exist
+    uniqueIndex('staff_accounts_single_master_idx').on(table.isMaster).where(sql`${table.isMaster}`),
+  ],
 );
 
 /**
