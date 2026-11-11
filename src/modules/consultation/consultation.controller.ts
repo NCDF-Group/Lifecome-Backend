@@ -1,9 +1,11 @@
-import { Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
+import { AppException } from '../../common/errors/app-exception';
 import { BookingService } from '../booking/booking.service';
 import { ConsultationService, type ConsultationSession } from './consultation.service';
+import type { DailyJoinCredentials } from './daily-call.provider';
 import { TransitionConsultationDto } from './dto/consultation.dto';
 
 /** States the patient's own device may move the session into; joining/connecting belongs to the clinician. */
@@ -40,5 +42,22 @@ export class ConsultationController {
       throw new ForbiddenException('Only your clinician can move the consultation into that state.');
     }
     return this.consultations.transition(appointmentId, body.status);
+  }
+
+  /** A patient may receive a Daily token only after their clinician starts the call. */
+  @Post('join')
+  async join(
+    @CurrentPatientAccount() account: PatientAccountToken,
+    @Param('appointmentId', ParseUUIDPipe) appointmentId: string,
+  ): Promise<DailyJoinCredentials> {
+    const appointment = await this.booking.getForPatient(account.sub, appointmentId);
+    if (appointment.status !== 'confirmed' || appointment.consultationMode === 'in_person') {
+      throw new AppException(
+        'CONSULTATION_NOT_AVAILABLE',
+        'This appointment is not available for an online call.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return this.consultations.issuePatientJoinCredentials(appointmentId, account.sub);
   }
 }

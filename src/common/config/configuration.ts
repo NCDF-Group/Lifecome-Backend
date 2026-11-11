@@ -95,4 +95,8 @@ export class AppConfigService {
   get brevoSenderName(): string {
     return this.config.get('BREVO_SENDER_NAME', { infer: true });
   }
+
+  get dailyApiKey(): string | undefined {
+    return this.config.get('DAILY_API_KEY', { infer: true });
+  }
 }

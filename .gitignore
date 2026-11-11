@@ -35,3 +35,7 @@ coverage/
 
 # Production secrets for the VPS deploy (see deploy/.env.production.example)
 deploy/.env.production
+
+# Backups or copies of the production secrets file
+deploy/.env.production.*
+!deploy/.env.production.example
