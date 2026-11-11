@@ -6,22 +6,21 @@ describe('WellbeingService', () => {
   const fakePatients: any = {};
   const service = new WellbeingService(fakeDb, fakePatients);
 
-  it('returns the 3 approved educational and coaching session types', () => {
+  it('returns the 4 approved educational and coaching session types, weight loss after lifestyle coaching', () => {
     const sessions = service.getSessionCatalogue();
-    expect(sessions).toHaveLength(3);
+    expect(sessions).toHaveLength(4);
 
     const types = sessions.map((s) => s.sessionType);
-    expect(types).toContain('lifestyle_coaching');
-    expect(types).toContain('healthy_eating');
-    expect(types).toContain('stress_management');
+    expect(types).toEqual(['lifestyle_coaching', 'weight_loss', 'healthy_eating', 'stress_management']);
   });
 
-  it('returns wellbeing hub with 4 destinations matching specification', async () => {
+  it('returns wellbeing hub with 5 destinations matching specification', async () => {
     const hub = await service.getHub();
     expect(hub.title).toBe('Wellbeing');
-    expect(hub.services).toHaveLength(4);
+    expect(hub.services).toHaveLength(5);
     const serviceIds = hub.services.map((s) => s.id);
     expect(serviceIds).toContain('lifestyle-coaching');
+    expect(serviceIds).toContain('weight-loss');
     expect(serviceIds).toContain('healthy-eating');
     expect(serviceIds).toContain('stress-management');
     expect(serviceIds).toContain('wellbeing-shop');

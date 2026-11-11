@@ -42,6 +42,7 @@ import { GpModule } from './modules/gp/gp.module';
 import { CareModule } from './modules/care/care.module';
 import { WellbeingModule } from './modules/wellbeing/wellbeing.module';
 import { ShopModule } from './modules/shop/shop.module';
+import { LabTestsModule } from './modules/lab-tests/lab-tests.module';
 import { InsuranceModule } from './modules/insurance/insurance.module';
 import { VisitsModule } from './modules/visits/visits.module';
 
@@ -107,6 +108,7 @@ import { VisitsModule } from './modules/visits/visits.module';
     CareModule,
     WellbeingModule,
     ShopModule,
+    LabTestsModule,
     InsuranceModule,
     VisitsModule,
 

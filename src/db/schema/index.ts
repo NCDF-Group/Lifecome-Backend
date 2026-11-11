@@ -21,3 +21,4 @@ export * from './care.schema';
 export * from './wellbeing.schema';
 export * from './shop.schema';
 export * from './insurance.schema';
+export * from './lab-tests.schema';

@@ -59,6 +59,19 @@ export class AppConfigService {
     return this.config.get('PAYMENT_WEBHOOK_SECRET', { infer: true });
   }
 
+  get stripeSecretKey(): string | undefined {
+    return this.config.get('STRIPE_SECRET_KEY', { infer: true });
+  }
+
+  get stripeWebhookSecret(): string | undefined {
+    return this.config.get('STRIPE_WEBHOOK_SECRET', { infer: true });
+  }
+
+  /** The patient web app, without a trailing slash */
+  get patientAppUrl(): string {
+    return this.config.get('PATIENT_APP_URL', { infer: true }).replace(/\/+$/, '');
+  }
+
   get paystackSecretKey(): string | undefined {
     return this.config.get('PAYSTACK_SECRET_KEY', { infer: true });
   }

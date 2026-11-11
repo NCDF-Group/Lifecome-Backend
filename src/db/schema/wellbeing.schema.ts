@@ -9,7 +9,7 @@ export const wellbeingSessions = pgTable('wellbeing_sessions', {
   patientId: uuid('patient_id')
     .notNull()
     .references(() => patients.id, { onDelete: 'cascade' }),
-  sessionType: text('session_type').notNull(), // 'lifestyle_coaching' | 'healthy_eating' | 'stress_management'
+  sessionType: text('session_type').notNull(), // 'lifestyle_coaching' | 'weight_loss' | 'healthy_eating' | 'stress_management'
   title: text('title').notNull(),
   coachName: text('coach_name').notNull(),
   scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),

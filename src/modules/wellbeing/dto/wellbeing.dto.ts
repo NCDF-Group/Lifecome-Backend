@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 export const WellbeingSessionTypeSchema = z.enum([
   'lifestyle_coaching',
+  'weight_loss',
   'healthy_eating',
   'stress_management',
 ]);

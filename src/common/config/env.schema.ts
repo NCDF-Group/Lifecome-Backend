@@ -35,6 +35,14 @@ export const envSchema = z.object({
   // webhook is switched off entirely - an open webhook would let anyone mark a booking paid.
   PAYMENT_WEBHOOK_SECRET: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(16).optional()),
   FLUTTERWAVE_SECRET_KEY: z.string().optional(),
+
+  // Wellbeing Shop card payments through Stripe Checkout (see modules/shop/stripe.service.ts). With
+  // STRIPE_SECRET_KEY unset, checkout is refused rather than an order being placed without payment.
+  STRIPE_SECRET_KEY: z.preprocess((value) => (value === '' ? undefined : value), z.string().startsWith('sk_').optional()),
+  // Signing secret of the Stripe webhook endpoint (`whsec_...`) for POST /shop/payments/webhook.
+  STRIPE_WEBHOOK_SECRET: z.preprocess((value) => (value === '' ? undefined : value), z.string().startsWith('whsec_').optional()),
+  // Where Stripe sends the patient back after paying: the patient web app.
+  PATIENT_APP_URL: z.url().default('http://localhost:3000'),
   TERMII_API_KEY: z.string().optional(),
 
   // Optional SMS notification delivery via httpSMS; account verification uses email.

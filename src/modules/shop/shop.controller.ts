@@ -16,6 +16,7 @@ import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } fro
 import {
   AddBasketItemDto,
   CheckoutOrderDto,
+  CreateShopReturnDto,
   ListProductsQueryDto,
   UpdateBasketItemQuantityDto,
 } from './dto/shop.dto';
@@ -93,7 +94,10 @@ export class ShopController {
 
   // --- Orders & Checkout ---
 
-  /** Checkout and place order ("My shop orders"). */
+  /**
+   * Places the order as awaiting payment and returns `checkoutUrl`, Stripe's payment page.
+   * The order is only paid once Stripe confirms it.
+   */
   @UseGuards(PatientAuthGuard)
   @Post('orders')
   checkout(
@@ -118,5 +122,43 @@ export class ShopController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.shopService.getOrderById(account.sub, id);
+  }
+
+  /** Checks the order's payment with Stripe when the patient returns from the payment page. */
+  @UseGuards(PatientAuthGuard)
+  @Post('orders/:id/confirm-payment')
+  confirmPayment(
+    @CurrentPatientAccount() account: PatientAccountToken,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.shopService.confirmPayment(account.sub, id);
+  }
+
+  // --- Returns ---
+
+  /** Asks to return items from a dispatched or delivered order. */
+  @UseGuards(PatientAuthGuard)
+  @Post('orders/:id/returns')
+  createReturn(
+    @CurrentPatientAccount() account: PatientAccountToken,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: CreateShopReturnDto,
+  ) {
+    return this.shopService.createReturn(account.sub, id, body);
+  }
+
+  @UseGuards(PatientAuthGuard)
+  @Get('returns')
+  listReturns(@CurrentPatientAccount() account: PatientAccountToken) {
+    return this.shopService.listMyReturns(account.sub);
+  }
+
+  @UseGuards(PatientAuthGuard)
+  @Get('returns/:id')
+  getReturn(
+    @CurrentPatientAccount() account: PatientAccountToken,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.shopService.getReturn(account.sub, id);
   }
 }

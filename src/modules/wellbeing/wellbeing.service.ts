@@ -20,6 +20,18 @@ const WELLBEING_CATALOGUE = [
     availableCoaches: ['Sarah Jenkins, DipBC', 'Marcus Vance, Certified Wellness Coach'],
   },
   {
+    id: 'weight-loss',
+    sessionType: 'weight_loss',
+    title: 'Weight Loss Support',
+    headline: 'Steady, sustainable weight loss support',
+    description: 'One-to-one coaching on everyday habits, routines and realistic goals for gradual, sustainable weight loss. Coaching only: weight-loss medication is a matter for a GP.',
+    durationMinutes: 30,
+    pricePence: 4500,
+    priceFormatted: '£45.00',
+    // Named when the practitioners for this service are confirmed
+    availableCoaches: [] as string[],
+  },
+  {
     id: 'healthy-eating',
     sessionType: 'healthy_eating',
     title: 'Healthy Eating Education',
@@ -81,6 +93,13 @@ export class WellbeingService {
           subtitle: 'Get practical support for a healthier you.',
           actionText: 'Explore sessions',
           route: '/wellbeing/sessions/lifestyle-coaching',
+        },
+        {
+          id: 'weight-loss',
+          title: 'Weight loss',
+          subtitle: 'Steady, sustainable support at your own pace.',
+          actionText: 'Explore sessions',
+          route: '/wellbeing/sessions/weight-loss',
         },
         {
           id: 'healthy-eating',

@@ -17,6 +17,8 @@ import { startSelfPing } from './common/keep-alive/self-ping';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ trustProxy: true }), {
     bufferLogs: true,
+    // Keeps each request's original bytes on `request.rawBody`, which the Stripe webhook signature is checked against
+    rawBody: true,
   });
 
   const config = app.get(AppConfigService);
