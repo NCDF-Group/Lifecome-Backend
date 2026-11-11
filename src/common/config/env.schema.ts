@@ -36,6 +36,7 @@ export const envSchema = z.object({
   PAYMENT_WEBHOOK_SECRET: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(16).optional()),
   FLUTTERWAVE_SECRET_KEY: z.string().optional(),
   TERMII_API_KEY: z.string().optional(),
+  DAILY_API_KEY: z.string().optional(),
 
   // Optional SMS notification delivery via httpSMS; account verification uses email.
   HTTPSMS_API_KEY: z.string().optional(),
@@ -51,9 +52,6 @@ export const envSchema = z.object({
   // never complete one. With this on, a patient may confirm their own held booking directly (no
   // payment taken). Leave OFF once Paystack/Flutterwave confirmation is live.
   ALLOW_SELF_CONFIRM_BOOKINGS: z.stringbool().default(false),
-  LIVEKIT_API_KEY: z.string().optional(),
-  LIVEKIT_API_SECRET: z.string().optional(),
-  LIVEKIT_URL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
