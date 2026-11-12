@@ -124,7 +124,7 @@ export const staffRoleEnum = pgEnum('staff_role', [
   'clinician',
 ]);
 
-export const staffAccountStatusEnum = pgEnum('staff_account_status', ['active', 'suspended']);
+export const staffAccountStatusEnum = pgEnum('staff_account_status', ['pending', 'active', 'suspended']);
 
 export const notificationDeliveryStatusEnum = pgEnum('notification_delivery_status', [
   'queued',

@@ -20,6 +20,7 @@ import { AllowClinician, CurrentStaff, JwtAuthGuard, Roles, RolesGuard, type Sta
 import {
   ChangeOwnPasswordDto,
   CreateStaffDto,
+  CreateStaffInvitationDto,
   ListStaffQueryDto,
   UpdateOwnProfileDto,
   UpdateStaffDto,
@@ -72,6 +73,23 @@ export class StaffController {
   @Post()
   create(@CurrentStaff() staff: StaffTokenPayload, @Body() body: CreateStaffDto): Promise<StaffSummary> {
     return this.staff.create(staff.sub, body);
+  }
+
+  /** Creates a pending staff account, a two-minute password-setup link, and a one-time temporary password. */
+  @Roles('platform_administrator')
+  @Post('invitations')
+  createInvitation(
+    @CurrentStaff() staff: StaffTokenPayload,
+    @Body() body: CreateStaffInvitationDto,
+  ) {
+    return this.staff.createInvitation(staff.sub, body);
+  }
+
+  /** Rotates an expired or unused invitation and creates a fresh temporary password. */
+  @Roles('platform_administrator')
+  @Post('invitations/:id/reissue')
+  reissueInvitation(@CurrentStaff() staff: StaffTokenPayload, @Param('id', ParseUUIDPipe) id: string) {
+    return this.staff.reissueInvitation(staff.sub, id);
   }
 
   @Get()

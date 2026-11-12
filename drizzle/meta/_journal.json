@@ -148,6 +148,13 @@
                         "when":  1793960000000,
                         "tag":  "0020_lab_tests",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  21,
+                        "version":  "7",
+                        "when":  1794394584000,
+                        "tag":  "0021_staff_invitations",
+                        "breakpoints":  true
                     }
                 ]
 }
