@@ -1,21 +1,61 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { and, asc, count, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { customAlphabet } from 'nanoid';
+import type Stripe from 'stripe';
 
+import { AppConfigService } from '../../common/config/configuration';
 import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { assertTransition, type TransitionMap } from '../../common/errors/assert-transition';
 import { DRIZZLE, type Database } from '../../db/client';
-import { patients, staffAccounts, testOrders, testResults } from '../../db/schema';
+import { patients, staffAccounts, testCheckPrices, testOrders, testResults, userAccounts } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { PatientService } from '../patient/patient.service';
-import type { CreateTestOrderDto, ListTestOrdersQueryDto, ReleaseTestResultDto, UpdateTestOrderDto } from './dto/lab-tests.dto';
+import { StripeService, paymentIntentIdOf, receiptUrlOf } from '../shop/stripe.service';
+import {
+  CHECK_TYPES,
+  type CreatePatientTestOrderDto,
+  type CreateTestOrderDto,
+  type ListTestOrdersQueryDto,
+  type ReleaseTestResultDto,
+  type UpdateTestOrderDto,
+} from './dto/lab-tests.dto';
 
 const nanoidRef = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 6);
 const patientName = sql<string>`${patients.firstName} || ' ' || ${patients.lastName}`;
 
 type TestOrder = typeof testOrders.$inferSelect;
 type TestResult = typeof testResults.$inferSelect;
+type CheckType = (typeof CHECK_TYPES)[number];
+
+/** Where each check lives in the patient web app; Stripe returns the patient here */
+const CHECK_APP_PATHS: Record<CheckType, string> = {
+  general_health: '/portal/services/tests/general-health',
+  diabetes_cholesterol: '/portal/services/tests/diabetes-cholesterol',
+  sexual_health: '/portal/services/tests/sexual-health',
+  blood_urine: '/portal/services/tests/blood-urine',
+  heart_breathing: '/portal/services/tests/heart-breathing',
+};
+const MY_TESTS_APP_PATH = '/portal/services/tests/my-tests';
+
+const CHECK_NAMES: Record<CheckType, string> = {
+  general_health: 'General Health Check',
+  diabetes_cholesterol: 'Diabetes & Cholesterol',
+  sexual_health: 'Sexual Health Check',
+  blood_urine: 'Blood & Urine Tests',
+  heart_breathing: 'Heart & Breathing',
+};
+
+/** How far ahead a self-pay check can be booked */
+const MAX_BOOKING_DAYS_AHEAD = 90;
+
+/** Self-pay checks still being paid for, or abandoned at the payment page, aren't shown in "My tests" */
+const UNPLACED_PAYMENT_STATUSES = ['pending', 'expired'];
+
+const isCheckType = (value: string): value is CheckType => (CHECK_TYPES as readonly string[]).includes(value);
+
+/** A test as the patient sees it: without Stripe's internal references */
+const toPatientOrder = ({ stripeCheckoutSessionId: _session, paymentReference: _reference, ...order }: TestOrder) => order;
 
 /**
  * How a test moves through "My tests & results". A test reaches `results_available` only when a
@@ -44,31 +84,225 @@ const toPatientResult = (result: TestResult | undefined) =>
 
 @Injectable()
 export class LabTestsService {
+  private readonly logger = new Logger(LabTestsService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly patients: PatientService,
     private readonly audit: AuditService,
+    private readonly stripe: StripeService,
+    private readonly config: AppConfigService,
   ) {}
+
+  // --- Price list ---
+
+  async listChecks() {
+    return this.db
+      .select({ checkType: testCheckPrices.checkType, pricePence: testCheckPrices.pricePence, includes: testCheckPrices.includes, location: testCheckPrices.location })
+      .from(testCheckPrices)
+      .where(eq(testCheckPrices.isActive, true))
+      .orderBy(asc(testCheckPrices.checkType));
+  }
+
+  /** A check's self-pay fee; a check with no active price can't be booked online */
+  async getCheck(checkType: string) {
+    const [check] = isCheckType(checkType)
+      ? await this.db
+          .select()
+          .from(testCheckPrices)
+          .where(and(eq(testCheckPrices.checkType, checkType), eq(testCheckPrices.isActive, true)))
+      : [];
+    if (!check) throw new NotFoundAppException('Health check');
+    return { checkType: check.checkType, pricePence: check.pricePence, includes: check.includes, location: check.location };
+  }
 
   // --- Patient ---
 
   async listMyOrders(accountId: string) {
     const patient = await this.patients.getByUserAccountId(accountId);
     if (!patient) return [];
-    return this.db.select().from(testOrders).where(eq(testOrders.patientId, patient.id)).orderBy(desc(testOrders.createdAt));
+    const orders = await this.db
+      .select()
+      .from(testOrders)
+      .where(
+        and(
+          eq(testOrders.patientId, patient.id),
+          or(isNull(testOrders.paymentStatus), notInArray(testOrders.paymentStatus, UNPLACED_PAYMENT_STATUSES)),
+        ),
+      )
+      .orderBy(desc(testOrders.createdAt));
+    return orders.map(toPatientOrder);
   }
 
-  /** The order, and its result once it has been released */
-  async getMyOrder(accountId: string, id: string) {
+  private async getOwnOrder(accountId: string, id: string) {
     const patient = await this.patients.requireProfile(accountId);
     const [order] = await this.db
       .select()
       .from(testOrders)
       .where(and(eq(testOrders.id, id), eq(testOrders.patientId, patient.id)));
     if (!order) throw new NotFoundAppException('Test');
-    if (order.status !== 'results_available') return { ...order, result: null };
+    return order;
+  }
+
+  /** The order, and its result once it has been released */
+  async getMyOrder(accountId: string, id: string) {
+    const order = await this.getOwnOrder(accountId, id);
+    if (order.status !== 'results_available') return { ...toPatientOrder(order), result: null };
     const [result] = await this.db.select().from(testResults).where(eq(testResults.orderId, order.id));
-    return { ...order, result: toPatientResult(result) };
+    return { ...toPatientOrder(order), result: toPatientResult(result) };
+  }
+
+  /**
+   * Saves a self-pay check as awaiting payment and opens a Stripe Checkout page for it. It only
+   * appears in "My tests" once Stripe confirms the payment (webhook or `confirmMyPayment`).
+   */
+  async createMyOrder(accountId: string, input: CreatePatientTestOrderDto) {
+    if (!this.stripe.isConfigured) {
+      throw new AppException(
+        'PAYMENTS_UNAVAILABLE',
+        "Card payments aren't available yet, so your check hasn't been booked.",
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    const patient = await this.patients.requireProfile(accountId);
+    const check = await this.getCheck(input.checkType);
+
+    const appointmentAt = new Date(input.appointmentAt);
+    const latest = Date.now() + MAX_BOOKING_DAYS_AHEAD * 24 * 60 * 60 * 1000;
+    if (appointmentAt.getTime() <= Date.now() || appointmentAt.getTime() > latest) {
+      throw new AppException('APPOINTMENT_TIME_INVALID', 'Choose an appointment time in the next 90 days.', HttpStatus.BAD_REQUEST);
+    }
+
+    await this.abandonUnpaidOrders(patient.id);
+
+    const now = new Date();
+    const [order] = await this.db
+      .insert(testOrders)
+      .values({
+        patientId: patient.id,
+        reference: `LC-TEST-${nanoidRef()}`,
+        checkType: input.checkType,
+        status: 'appointment_arranged',
+        fundingRoute: 'self_pay',
+        appointmentAt,
+        location: check.location,
+        paymentStatus: 'pending',
+        totalPence: check.pricePence,
+        hasSymptoms: input.hasSymptoms,
+        notes: input.notes || null,
+        notificationPreference: input.notificationPreference,
+        callbackPreference: input.callbackPreference,
+        termsAcceptedAt: now,
+      })
+      .returning();
+
+    const [account] = await this.db.select({ email: userAccounts.email }).from(userAccounts).where(eq(userAccounts.id, accountId));
+    const appUrl = this.config.patientAppUrl;
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await this.stripe.createCheckoutSession({
+        kind: 'test_order',
+        orderId: order.id,
+        orderNumber: order.reference,
+        lines: [{ name: CHECK_NAMES[input.checkType], unitAmountPence: check.pricePence, quantity: 1 }],
+        customerEmail: account?.email,
+        successUrl: `${appUrl}${MY_TESTS_APP_PATH}/${order.id}/confirmed?session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${appUrl}${CHECK_APP_PATHS[input.checkType]}/book?step=5&payment=cancelled`,
+      });
+    } catch (cause) {
+      this.logger.error({ err: cause, orderId: order.id }, 'Could not start Stripe Checkout for a health check');
+      await this.db
+        .update(testOrders)
+        .set({ status: 'cancelled', paymentStatus: 'expired', cancelledAt: new Date(), updatedAt: new Date() })
+        .where(eq(testOrders.id, order.id));
+      throw new AppException('PAYMENT_START_FAILED', "We couldn't open the payment page. Please try again.", HttpStatus.BAD_GATEWAY);
+    }
+
+    await this.db.update(testOrders).set({ stripeCheckoutSessionId: session.id, updatedAt: new Date() }).where(eq(testOrders.id, order.id));
+
+    return {
+      order: { id: order.id, reference: order.reference, totalPence: order.totalPence },
+      checkoutUrl: session.url,
+    };
+  }
+
+  /** Earlier checks the patient left at the payment page; their pages are closed so only one can be paid */
+  private async abandonUnpaidOrders(patientId: string) {
+    const unpaid = await this.db
+      .update(testOrders)
+      .set({ status: 'cancelled', paymentStatus: 'expired', cancelledAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(testOrders.patientId, patientId), eq(testOrders.paymentStatus, 'pending')))
+      .returning({ sessionId: testOrders.stripeCheckoutSessionId });
+    for (const { sessionId } of unpaid) {
+      if (!sessionId) continue;
+      // Already expired or paid sessions can't be expired; a late payment is still honoured by markPaid
+      await this.stripe.expireSession(sessionId).catch(() => undefined);
+    }
+  }
+
+  /** Called when the patient comes back from Stripe, in case the webhook hasn't arrived yet. */
+  async confirmMyPayment(accountId: string, id: string) {
+    const order = await this.getOwnOrder(accountId, id);
+    if (order.paymentStatus && UNPLACED_PAYMENT_STATUSES.includes(order.paymentStatus) && order.stripeCheckoutSessionId) {
+      const session = await this.stripe.retrieveSession(order.stripeCheckoutSessionId);
+      if (session.payment_status === 'paid') await this.markPaid(session);
+    }
+    return this.getMyOrder(accountId, id);
+  }
+
+  /** Stripe events for health-check payments, handed over by the shared Stripe webhook */
+  async handleWebhookEvent(event: Stripe.Event) {
+    switch (event.type) {
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
+        const session = event.data.object;
+        if (session.payment_status !== 'paid') return;
+        // Re-read with the charge expanded, for the receipt link
+        await this.markPaid(await this.stripe.retrieveSession(session.id));
+        return;
+      }
+      case 'checkout.session.expired':
+      case 'checkout.session.async_payment_failed':
+        await this.markExpired(event.data.object);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Books the check once it's paid for. Safe to repeat. */
+  async markPaid(session: Stripe.Checkout.Session) {
+    const orderId = session.metadata?.orderId ?? session.client_reference_id;
+    if (!orderId) return;
+    const [order] = await this.db.select().from(testOrders).where(eq(testOrders.id, orderId));
+    if (!order) return;
+    if (session.amount_total !== order.totalPence || session.currency !== 'gbp') {
+      this.logger.error({ orderId, paid: session.amount_total, expected: order.totalPence }, 'Stripe amount does not match the health check');
+      return;
+    }
+    const now = new Date();
+    // A payment made on a page we had already closed is still honoured
+    await this.db
+      .update(testOrders)
+      .set({
+        status: 'appointment_arranged',
+        paymentStatus: 'paid',
+        paymentReference: paymentIntentIdOf(session),
+        receiptUrl: receiptUrlOf(session),
+        paidAt: now,
+        cancelledAt: null,
+        updatedAt: now,
+      })
+      .where(and(eq(testOrders.id, orderId), inArray(testOrders.paymentStatus, UNPLACED_PAYMENT_STATUSES)));
+  }
+
+  private async markExpired(session: Stripe.Checkout.Session) {
+    const orderId = session.metadata?.orderId ?? session.client_reference_id;
+    if (!orderId) return;
+    await this.db
+      .update(testOrders)
+      .set({ status: 'cancelled', paymentStatus: 'expired', cancelledAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(testOrders.id, orderId), eq(testOrders.paymentStatus, 'pending')));
   }
 
   // --- Staff ---

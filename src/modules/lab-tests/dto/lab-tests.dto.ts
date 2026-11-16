@@ -55,3 +55,25 @@ export const ReleaseTestResultSchema = z.object({
   followUpRequired: z.boolean().default(false),
 });
 export class ReleaseTestResultDto extends createZodDto(ReleaseTestResultSchema) {}
+
+// --- Patient (tests) ---
+
+export const NOTIFICATION_PREFERENCES = ['in_app', 'email', 'sms'] as const;
+export const CALLBACK_PREFERENCES = ['ask_first', 'yes', 'no'] as const;
+
+
+/**
+ * The patient books and pays for a self-pay check. The fee always comes from the price list, never
+ * from the client. Other funding routes are checked by the team first, so they can't be booked here.
+ */
+export const CreatePatientTestOrderSchema = z.object({
+  checkType: z.enum(CHECK_TYPES),
+  appointmentAt: z.string().datetime({ offset: true }),
+  fundingRoute: z.literal('self_pay'),
+  hasSymptoms: z.boolean(),
+  notes: z.string().trim().max(1000).optional(),
+  notificationPreference: z.enum(NOTIFICATION_PREFERENCES),
+  callbackPreference: z.enum(CALLBACK_PREFERENCES),
+  acceptTerms: z.literal(true, { error: 'Please accept the terms and cancellation policy.' }),
+});
+export class CreatePatientTestOrderDto extends createZodDto(CreatePatientTestOrderSchema) {}

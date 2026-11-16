@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { AppConfigService } from '../../common/config/configuration';
+import { LabTestsService } from '../lab-tests/lab-tests.service';
 import { ShopPaymentsController } from './shop-payments.controller';
 import { ShopService } from './shop.service';
 import { StripeService } from './stripe.service';
@@ -14,6 +15,7 @@ const WEBHOOK_SECRET = 'whsec_test_secret_for_signature_checks';
 describe('Stripe webhook', () => {
   let app: NestFastifyApplication;
   const handleWebhookEvent = vi.fn().mockResolvedValue(undefined);
+  const handleTestWebhookEvent = vi.fn().mockResolvedValue(undefined);
   const signer = new Stripe('sk_test_signer');
 
   beforeAll(async () => {
@@ -23,6 +25,7 @@ describe('Stripe webhook', () => {
       providers: [
         { provide: StripeService, useValue: new StripeService(config) },
         { provide: ShopService, useValue: { handleWebhookEvent } },
+        { provide: LabTestsService, useValue: { handleWebhookEvent: handleTestWebhookEvent } },
       ],
     }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { rawBody: true });
@@ -65,5 +68,43 @@ describe('Stripe webhook', () => {
     const response = await post(payload.replace('"paid"', '"unpaid"'), signature);
     expect(response.statusCode).toBe(400);
     expect(handleWebhookEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('Stripe webhook routing', () => {
+  it('hands a health-check payment to Tests and health checks, not the shop', async () => {
+    const config = { stripeSecretKey: 'sk_test_x', stripeWebhookSecret: WEBHOOK_SECRET } as AppConfigService;
+    const shopHandler = vi.fn().mockResolvedValue(undefined);
+    const testsHandler = vi.fn().mockResolvedValue(undefined);
+    const moduleRef = await Test.createTestingModule({
+      controllers: [ShopPaymentsController],
+      providers: [
+        { provide: StripeService, useValue: new StripeService(config) },
+        { provide: ShopService, useValue: { handleWebhookEvent: shopHandler } },
+        { provide: LabTestsService, useValue: { handleWebhookEvent: testsHandler } },
+      ],
+    }).compile();
+    const app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { rawBody: true });
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+
+    const payload = JSON.stringify({
+      id: 'evt_2',
+      object: 'event',
+      type: 'checkout.session.completed',
+      data: { object: { id: 'cs_test_2', object: 'checkout.session', payment_status: 'paid', metadata: { kind: 'test_order', orderId: 'order-1' } } },
+    });
+    const signature = new Stripe('sk_test_signer').webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/shop/payments/webhook',
+      headers: { 'content-type': 'application/json', 'stripe-signature': signature },
+      payload,
+    });
+    await app.close();
+
+    expect(response.statusCode).toBe(200);
+    expect(testsHandler).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt_2' }));
+    expect(shopHandler).not.toHaveBeenCalled();
   });
 });

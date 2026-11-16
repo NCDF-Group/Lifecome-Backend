@@ -3,8 +3,9 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 
 import { AppException } from '../../common/errors/app-exception';
+import { LabTestsService } from '../lab-tests/lab-tests.service';
 import { ShopService } from './shop.service';
-import { StripeService } from './stripe.service';
+import { StripeService, checkoutKindOf } from './stripe.service';
 
 /**
  * `POST /shop/payments/webhook` - Stripe tells us a Checkout payment succeeded or expired. Only a
@@ -15,6 +16,7 @@ import { StripeService } from './stripe.service';
 export class ShopPaymentsController {
   constructor(
     private readonly shop: ShopService,
+    private readonly tests: LabTestsService,
     private readonly stripe: StripeService,
   ) {}
 
@@ -25,7 +27,9 @@ export class ShopPaymentsController {
       throw new AppException('WEBHOOK_SIGNATURE_MISSING', 'The webhook signature is missing.', HttpStatus.BAD_REQUEST);
     }
     const event = this.stripe.constructWebhookEvent(request.rawBody, signature);
-    await this.shop.handleWebhookEvent(event);
+    // One Stripe endpoint serves the shop and self-pay health checks
+    if (checkoutKindOf(event) === 'test_order') await this.tests.handleWebhookEvent(event);
+    else await this.shop.handleWebhookEvent(event);
     return { received: true };
   }
 }

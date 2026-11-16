@@ -10,13 +10,24 @@ export interface CheckoutLine {
   quantity: number;
 }
 
+/** What a Checkout Session pays for, so the webhook can hand it to the right module */
+export type CheckoutKind = 'shop_order' | 'test_order';
+
 export interface CreateCheckoutInput {
+  /** Defaults to a Wellbeing Shop order */
+  kind?: CheckoutKind;
   orderId: string;
   orderNumber: string;
   lines: CheckoutLine[];
-  customerEmail: string;
+  customerEmail?: string;
   successUrl: string;
   cancelUrl: string;
+}
+
+/** Which kind of order a Stripe event is about; sessions created before kinds existed are shop orders */
+export function checkoutKindOf(event: Stripe.Event): CheckoutKind {
+  const object = event.data.object as { metadata?: Record<string, string> | null };
+  return object.metadata?.kind === 'test_order' ? 'test_order' : 'shop_order';
 }
 
 /** Shortest life Stripe allows a Checkout Session; an abandoned payment page expires after it. */
@@ -50,6 +61,8 @@ export class StripeService {
   }
 
   createCheckoutSession(input: CreateCheckoutInput): Promise<Stripe.Checkout.Session> {
+    const kind = input.kind ?? 'shop_order';
+    const metadata = { kind, orderId: input.orderId, orderNumber: input.orderNumber };
     return this.stripe.checkout.sessions.create(
       {
         mode: 'payment',
@@ -58,16 +71,16 @@ export class StripeService {
           quantity: line.quantity,
           price_data: { currency: 'gbp', unit_amount: line.unitAmountPence, product_data: { name: line.name } },
         })),
-        customer_email: input.customerEmail,
+        ...(input.customerEmail && { customer_email: input.customerEmail }),
         client_reference_id: input.orderId,
-        metadata: { orderId: input.orderId, orderNumber: input.orderNumber },
-        payment_intent_data: { metadata: { orderId: input.orderId, orderNumber: input.orderNumber } },
+        metadata,
+        payment_intent_data: { metadata },
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
         expires_at: Math.floor(Date.now() / 1000) + SESSION_LIFETIME_SECONDS,
       },
       // One payment page per order, even if the request is retried
-      { idempotencyKey: `shop-order-${input.orderId}` },
+      { idempotencyKey: `${kind.replace('_', '-')}-${input.orderId}` },
     );
   }
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
+import { LabTestsModule } from '../lab-tests/lab-tests.module';
 import { PatientModule } from '../patient/patient.module';
 import { ShopAdminController } from './shop-admin.controller';
 import { ShopAdminService } from './shop-admin.service';
@@ -9,7 +10,8 @@ import { ShopService } from './shop.service';
 import { StripeService } from './stripe.service';
 
 @Module({
-  imports: [AuditModule, PatientModule],
+  // The Stripe webhook hands health-check payments to LabTestsModule
+  imports: [AuditModule, PatientModule, LabTestsModule],
   controllers: [ShopController, ShopPaymentsController, ShopAdminController],
   providers: [ShopService, ShopAdminService, StripeService],
   exports: [ShopService],
