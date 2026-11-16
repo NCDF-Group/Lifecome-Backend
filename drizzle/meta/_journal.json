@@ -176,6 +176,13 @@
                         "when":  1795010000000,
                         "tag":  "0024_clinic_slots",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  25,
+                        "version":  "7",
+                        "when":  1795020000000,
+                        "tag":  "0025_wellbeing_services",
+                        "breakpoints":  true
                     }
                 ]
 }

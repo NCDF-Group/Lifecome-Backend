@@ -59,8 +59,8 @@ export class VisitsService {
     const now = new Date();
     const results: UnifiedVisitItem[] = [];
 
-    // 1. GP appointments
-    if (query.service === 'all' || query.service === 'gp') {
+    // 1. Appointments: GP and menopause care, and wellbeing sessions booked through scheduling
+    if (query.service === 'all' || query.service === 'gp' || query.service === 'wellbeing') {
       const appts = await this.db
         .select({
           id: appointments.id,
@@ -84,6 +84,8 @@ export class VisitsService {
         .orderBy(desc(availabilitySlots.startsAt));
 
       for (const a of appts) {
+        const service = a.serviceCategory === 'wellbeing' ? 'wellbeing' : 'gp';
+        if (query.service !== 'all' && query.service !== service) continue;
         const isClinic = a.consultationMode === 'in_person';
         let roomName: string | null = null;
         if (!isClinic) {
@@ -96,9 +98,9 @@ export class VisitsService {
 
         results.push({
           id: a.id,
-          service: 'gp',
-          serviceLabel: a.serviceCategory === 'menopause' ? 'Menopause Care' : 'GP Service',
-          visitType: isClinic ? 'Clinic appointment' : 'Online GP consultation',
+          service,
+          serviceLabel: service === 'wellbeing' ? 'Wellbeing' : a.serviceCategory === 'menopause' ? 'Menopause Care' : 'GP Service',
+          visitType: service === 'wellbeing' ? 'Wellbeing session' : isClinic ? 'Clinic appointment' : 'Online GP consultation',
           title: a.serviceName,
           scheduledStartsAt: a.startsAt,
           durationMinutes: a.durationMinutes,
@@ -112,7 +114,7 @@ export class VisitsService {
             roomName,
           },
           urgentContactPhone: isClinic ? '+44 20 7946 0100' : null,
-          viewDetailsRoute: `/appointments/${a.id}`,
+          viewDetailsRoute: service === 'wellbeing' ? `/wellbeing/sessions/${a.id}` : `/appointments/${a.id}`,
         });
       }
     }
