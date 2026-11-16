@@ -53,15 +53,34 @@ export class PatientRecordsController {
     return this.records.listPrescriptionsForPatient(patient.id);
   }
 
+  @Get('prescriptions/:id')
+  async getMyPrescription(@CurrentPatientAccount() account: PatientAccountToken, @Param('id', ParseUUIDPipe) id: string) {
+    const patient = await this.patients.requireProfile(account.sub);
+    return this.records.getPrescriptionForPatient(patient.id, id);
+  }
+
   @Get('referrals')
   async listMyReferrals(@CurrentPatientAccount() account: PatientAccountToken) {
     const patient = await this.patients.requireProfile(account.sub);
     return this.records.listReferralsForPatient(patient.id);
   }
 
+  @Get('referrals/:id')
+  async getMyReferral(@CurrentPatientAccount() account: PatientAccountToken, @Param('id', ParseUUIDPipe) id: string) {
+    const patient = await this.patients.requireProfile(account.sub);
+    return this.records.getReferralForPatient(patient.id, id);
+  }
+
+  /** Only results a clinician has reviewed */
   @Get('diagnostic-results')
   async listMyDiagnosticResults(@CurrentPatientAccount() account: PatientAccountToken) {
     const patient = await this.patients.requireProfile(account.sub);
     return this.records.listDiagnosticResultsForPatient(patient.id);
+  }
+
+  @Get('diagnostic-results/:id')
+  async getMyDiagnosticResult(@CurrentPatientAccount() account: PatientAccountToken, @Param('id', ParseUUIDPipe) id: string) {
+    const patient = await this.patients.requireProfile(account.sub);
+    return this.records.getDiagnosticResultForPatient(patient.id, id);
   }
 }

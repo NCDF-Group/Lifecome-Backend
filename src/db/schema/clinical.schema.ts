@@ -63,6 +63,12 @@ export const prescriptions = pgTable('prescriptions', {
     .references(() => providers.id),
   medicationName: text('medication_name').notNull(),
   instructions: text('instructions').notNull(),
+  /** Shown to the patient and quoted to the pharmacy, e.g. LC-RX-7K2M9Q */
+  reference: text('reference').unique(),
+  /** 'issued' | 'sent_to_pharmacy' | 'dispensed' | 'cancelled' */
+  status: text('status').notNull().default('issued'),
+  /** The pharmacy the prescription was sent to, once chosen */
+  pharmacy: text('pharmacy'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -76,6 +82,13 @@ export const referrals = pgTable('referrals', {
     .references(() => providers.id),
   reason: text('reason').notNull(),
   referredToDescription: text('referred_to_description').notNull(),
+  /** Shown to the patient and quoted to the receiving provider, e.g. LC-REF-7K2M9Q */
+  reference: text('reference').unique(),
+  /** 'sent' | 'accepted' | 'appointment_arranged' | 'completed' | 'declined' */
+  status: text('status').notNull().default('sent'),
+  specialty: text('specialty'),
+  /** What the patient should expect or do next */
+  nextStep: text('next_step'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

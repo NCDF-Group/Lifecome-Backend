@@ -3,7 +3,7 @@ import { and, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 
 import { paginate, type PaginatedResult } from '../../common/dto/pagination.dto';
 import { DRIZZLE, type Database } from '../../db/client';
-import { appointments, availabilitySlots, clinicalServices, patients, providers } from '../../db/schema';
+import { appointments, availabilitySlots, clinicalServices, operatingClinics, patients, providers } from '../../db/schema';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { AppConfigService } from '../../common/config/configuration';
 import { SchedulingService } from '../scheduling/scheduling.service';
@@ -30,6 +30,8 @@ export type PatientAppointmentRow = Appointment & {
   serviceName: string;
   startsAt: Date;
   durationMinutes: number;
+  /** The clinic an in-clinic appointment is at, so a new time can be found there. */
+  clinicId: string | null;
 };
 
 const CANCELLABLE_STATUSES: Appointment['status'][] = ['slot_held', 'confirmed'];
@@ -88,7 +90,34 @@ export class BookingService {
     const [service] = await this.db.select().from(clinicalServices).where(eq(clinicalServices.id, input.clinicalServiceId));
     if (!service || !service.isActive) throw new NotFoundAppException('Clinical service');
 
-    return this.create({ ...input, patientId: patient.id });
+    const { clinicId, ...booking } = input;
+    const clinicDetails = await this.clinicDetailsFor(slot, input.consultationMode, clinicId);
+    return this.create({ ...booking, ...clinicDetails, patientId: patient.id });
+  }
+
+  /**
+   * A time at a clinic can only be booked in person, and the clinic's details are copied onto the
+   * appointment from the clinic itself, not from text the app sends.
+   */
+  private async clinicDetailsFor(slot: typeof availabilitySlots.$inferSelect, mode: CreateMyAppointmentDto['consultationMode'], clinicId?: string) {
+    if (!slot.clinicId) {
+      if (clinicId) throw new AppException('SLOT_CLINIC_MISMATCH', "That time isn't at this clinic. Please choose another.", HttpStatus.BAD_REQUEST);
+      return {};
+    }
+    if (mode !== 'in_person') {
+      throw new AppException('SLOT_MODE_MISMATCH', 'That time is for an in-clinic appointment.', HttpStatus.BAD_REQUEST);
+    }
+    if (clinicId && clinicId !== slot.clinicId) {
+      throw new AppException('SLOT_CLINIC_MISMATCH', "That time isn't at this clinic. Please choose another.", HttpStatus.BAD_REQUEST);
+    }
+    const [clinic] = await this.db.select().from(operatingClinics).where(eq(operatingClinics.id, slot.clinicId));
+    if (!clinic || !clinic.isActive) throw new NotFoundAppException('Operating clinic');
+    return {
+      locationCity: clinic.city,
+      clinicName: clinic.name,
+      clinicAddress: `${clinic.address}, ${clinic.postcode}`,
+      arrivalInstructions: clinic.arrivalInstructions,
+    };
   }
 
   /** The patient's own appointments, soonest-created first. */
@@ -102,6 +131,7 @@ export class BookingService {
         serviceName: clinicalServices.name,
         startsAt: availabilitySlots.startsAt,
         durationMinutes: availabilitySlots.durationMinutes,
+        clinicId: availabilitySlots.clinicId,
       })
       .from(appointments)
       .innerJoin(providers, eq(appointments.providerId, providers.id))
@@ -121,6 +151,7 @@ export class BookingService {
         serviceName: clinicalServices.name,
         startsAt: availabilitySlots.startsAt,
         durationMinutes: availabilitySlots.durationMinutes,
+        clinicId: availabilitySlots.clinicId,
       })
       .from(appointments)
       .innerJoin(providers, eq(appointments.providerId, providers.id))
@@ -159,6 +190,10 @@ export class BookingService {
     if (!newSlot) throw new NotFoundAppException('Availability slot');
     if (newSlot.providerId !== current.providerId) {
       throw new AppException('SLOT_PROVIDER_MISMATCH', 'That time does not belong to this clinician.', HttpStatus.BAD_REQUEST);
+    }
+    // A new time stays at the same place: the same clinic, or online
+    if (newSlot.clinicId !== current.clinicId) {
+      throw new AppException('SLOT_CLINIC_MISMATCH', 'Please choose a time at the same place as your appointment.', HttpStatus.BAD_REQUEST);
     }
     if (newSlot.startsAt.getTime() <= Date.now()) {
       throw new AppException('SLOT_IN_PAST', 'That time has already passed. Please choose another.', HttpStatus.BAD_REQUEST);

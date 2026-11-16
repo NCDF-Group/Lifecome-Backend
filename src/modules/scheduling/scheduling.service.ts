@@ -14,7 +14,8 @@ const HOLD_MINUTES = 10;
 export class SchedulingService {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
-  async listAvailable(providerId: string): Promise<AvailabilitySlot[]> {
+  /** A clinician's open times: at `clinicId` when given, otherwise their online (video or phone) times. */
+  async listAvailable(providerId: string, clinicId?: string): Promise<AvailabilitySlot[]> {
     const now = new Date();
     return this.db
       .select()
@@ -22,6 +23,7 @@ export class SchedulingService {
       .where(
         and(
           eq(availabilitySlots.providerId, providerId),
+          clinicId ? eq(availabilitySlots.clinicId, clinicId) : isNull(availabilitySlots.clinicId),
           eq(availabilitySlots.isBooked, false),
           gt(availabilitySlots.startsAt, now),
           or(isNull(availabilitySlots.heldUntil), lt(availabilitySlots.heldUntil, now)),

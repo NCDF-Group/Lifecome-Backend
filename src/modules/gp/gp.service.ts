@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, arrayContains, asc, desc, eq, getTableColumns, gt, isNull, lt, or } from 'drizzle-orm';
 
 import { DRIZZLE, type Database } from '../../db/client';
-import { menopauseAssessments, operatingClinics } from '../../db/schema';
+import { availabilitySlots, menopauseAssessments, operatingClinics, providers } from '../../db/schema';
 import { NotFoundAppException } from '../../common/errors/app-exception';
 import { PatientService } from '../patient/patient.service';
 import type { BookTreatmentReviewDto, MenopauseAssessmentDto } from './dto/gp.dto';
@@ -64,10 +64,36 @@ export class GpService {
     return this.db.select().from(operatingClinics).where(eq(operatingClinics.isActive, true));
   }
 
+  /** Patients only see clinics that are open for booking. */
   async getClinicById(id: string) {
-    const [clinic] = await this.db.select().from(operatingClinics).where(eq(operatingClinics.id, id));
+    const [clinic] = await this.db
+      .select()
+      .from(operatingClinics)
+      .where(and(eq(operatingClinics.id, id), eq(operatingClinics.isActive, true)));
     if (!clinic) throw new NotFoundAppException('Operating clinic');
     return clinic;
+  }
+
+  /** Open in-person times at a clinic, soonest first, with the clinician for each. */
+  async listClinicAvailability(clinicId: string, specialty?: string) {
+    await this.getClinicById(clinicId);
+    const now = new Date();
+    return this.db
+      .select({ ...getTableColumns(availabilitySlots), providerName: providers.displayName, providerSpecialty: providers.specialty })
+      .from(availabilitySlots)
+      .innerJoin(providers, eq(availabilitySlots.providerId, providers.id))
+      .where(
+        and(
+          eq(availabilitySlots.clinicId, clinicId),
+          eq(availabilitySlots.isBooked, false),
+          gt(availabilitySlots.startsAt, now),
+          or(isNull(availabilitySlots.heldUntil), lt(availabilitySlots.heldUntil, now)),
+          eq(providers.networkStatus, 'active'),
+          arrayContains(providers.consultationModes, ['in_person']),
+          specialty ? eq(providers.specialty, specialty) : undefined,
+        ),
+      )
+      .orderBy(asc(availabilitySlots.startsAt));
   }
 
   getMenopauseOverview() {

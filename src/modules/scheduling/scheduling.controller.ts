@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { JwtAuthGuard, PatientAuthGuard, Roles, RolesGuard } from '../../common/auth/common-auth.module';
-import { CreateSlotDto, HoldSlotDto } from './dto/scheduling.dto';
+import { AvailabilityQueryDto, CreateSlotDto, HoldSlotDto } from './dto/scheduling.dto';
 import { SchedulingService, type AvailabilitySlot } from './scheduling.service';
 
 @ApiTags('scheduling')
@@ -13,8 +13,8 @@ export class SchedulingController {
   /** View 13 — Choose Appointment Time. */
   @UseGuards(PatientAuthGuard)
   @Get('providers/:providerId/availability')
-  listAvailable(@Param('providerId', ParseUUIDPipe) providerId: string): Promise<AvailabilitySlot[]> {
-    return this.scheduling.listAvailable(providerId);
+  listAvailable(@Param('providerId', ParseUUIDPipe) providerId: string, @Query() query: AvailabilityQueryDto): Promise<AvailabilitySlot[]> {
+    return this.scheduling.listAvailable(providerId, query.clinicId);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

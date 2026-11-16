@@ -46,7 +46,10 @@ export const CreateAppointmentSchema = z.object({
 export class CreateAppointmentDto extends createZodDto(CreateAppointmentSchema) {}
 
 /** `POST /appointments` - the patient comes from the session token, never from the body. */
-export const CreateMyAppointmentSchema = CreateAppointmentSchema.omit({ patientId: true });
+export const CreateMyAppointmentSchema = CreateAppointmentSchema.omit({ patientId: true }).extend({
+  /** In-clinic visits: the clinic the patient chose, checked against the time's clinic. */
+  clinicId: z.uuid().optional(),
+});
 export class CreateMyAppointmentDto extends createZodDto(CreateMyAppointmentSchema) {}
 
 export const RescheduleAppointmentSchema = z.object({

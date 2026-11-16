@@ -1,5 +1,6 @@
 import { boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+import { operatingClinics } from './clinics.schema';
 import { consultationModeEnum } from './enums';
 
 /** A clinician or provider organisation in the network. */
@@ -39,4 +40,6 @@ export const availabilitySlots = pgTable('availability_slots', {
   durationMinutes: integer('duration_minutes').notNull().default(30),
   isBooked: boolean('is_booked').notNull().default(false),
   heldUntil: timestamp('held_until', { withTimezone: true }),
+  /** Set for an in-clinic time: the clinic the patient goes to. Null for online (video or phone) times. */
+  clinicId: uuid('clinic_id').references(() => operatingClinics.id, { onDelete: 'set null' }),
 });

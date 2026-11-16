@@ -162,6 +162,20 @@
                         "when":  1794830000000,
                         "tag":  "0022_lab_test_payments",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  23,
+                        "version":  "7",
+                        "when":  1794920000000,
+                        "tag":  "0023_record_details",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  24,
+                        "version":  "7",
+                        "when":  1795010000000,
+                        "tag":  "0024_clinic_slots",
+                        "breakpoints":  true
                     }
                 ]
 }

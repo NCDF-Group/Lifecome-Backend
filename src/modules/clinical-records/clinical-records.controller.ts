@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { JwtAuthGuard, Roles, RolesGuard } from '../../common/auth/common-auth.module';
@@ -14,6 +14,8 @@ import {
   CreateReferralDto,
   ReviewDiagnosticResultDto,
   SignClinicalNoteDto,
+  UpdatePrescriptionDto,
+  UpdateReferralDto,
 } from './dto/clinical-records.dto';
 
 @ApiTags('clinical-records')
@@ -60,9 +62,19 @@ export class ClinicalRecordsController {
     return this.records.addPrescription(encounterId, body);
   }
 
+  @Patch('prescriptions/:id')
+  updatePrescription(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdatePrescriptionDto) {
+    return this.records.updatePrescription(id, body);
+  }
+
   @Post('encounters/:id/referrals')
   addReferral(@Param('id', ParseUUIDPipe) encounterId: string, @Body() body: CreateReferralDto) {
     return this.records.addReferral(encounterId, body);
+  }
+
+  @Patch('referrals/:id')
+  updateReferral(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateReferralDto) {
+    return this.records.updateReferral(id, body);
   }
 
   @Post('encounters/:id/diagnostic-orders')

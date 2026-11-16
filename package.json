@@ -27,7 +27,9 @@
     "db:studio": "drizzle-kit studio",
     "keep-alive": "tsx src/scripts/keep-alive.ts",
     "db:seed:demo": "tsx src/db/seed-demo.ts",
-    "db:seed:tests": "tsx src/db/seed-tests.ts"
+    "db:seed:tests": "tsx src/db/seed-tests.ts",
+    "db:seed:records": "tsx src/db/seed-records.ts",
+    "db:seed:clinics": "tsx src/db/seed-clinics.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.2.0",

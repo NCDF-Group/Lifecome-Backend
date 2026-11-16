@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
-import { BookTreatmentReviewDto, MenopauseAssessmentDto } from './dto/gp.dto';
+import { BookTreatmentReviewDto, ClinicAvailabilityQueryDto, MenopauseAssessmentDto } from './dto/gp.dto';
 import { GpService } from './gp.service';
 
 @ApiTags('gp')
@@ -25,6 +25,13 @@ export class GpController {
   @Get('clinics/:id')
   getClinicById(@Param('id', ParseUUIDPipe) id: string) {
     return this.gpService.getClinicById(id);
+  }
+
+  /** Open in-person appointment times at a clinic. */
+  @UseGuards(PatientAuthGuard)
+  @Get('clinics/:id/availability')
+  listClinicAvailability(@Param('id', ParseUUIDPipe) id: string, @Query() query: ClinicAvailabilityQueryDto) {
+    return this.gpService.listClinicAvailability(id, query.specialty);
   }
 
   /** Menopause Care overview and copy. */

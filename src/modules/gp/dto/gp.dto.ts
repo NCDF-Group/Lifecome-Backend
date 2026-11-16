@@ -21,6 +21,12 @@ export const BookTreatmentReviewSchema = z.object({
 });
 export class BookTreatmentReviewDto extends createZodDto(BookTreatmentReviewSchema) {}
 
+export const ClinicAvailabilityQuerySchema = z.object({
+  /** Only clinicians with this specialty, e.g. "General Practitioner". */
+  specialty: z.string().trim().min(1).max(100).optional(),
+});
+export class ClinicAvailabilityQueryDto extends createZodDto(ClinicAvailabilityQuerySchema) {}
+
 export const CreateClinicSchema = z.object({
   name: z.string().min(2).max(200),
   city: z.string().min(2).max(100),
@@ -30,6 +36,8 @@ export const CreateClinicSchema = z.object({
   accessibilityDetails: z.string().max(500),
   directions: z.string().max(1000),
   arrivalInstructions: z.string().max(1000),
+  /** Shown to patients as written, e.g. "Mon–Fri, 08:00–18:30". */
+  openingHours: z.string().max(200).optional(),
 });
 export class CreateClinicDto extends createZodDto(CreateClinicSchema) {}
 

@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { customAlphabet } from 'nanoid';
 
 import { DRIZZLE, type Database } from '../../db/client';
 import {
@@ -21,7 +23,13 @@ import type {
   CreateEncounterDto,
   CreatePrescriptionDto,
   CreateReferralDto,
+  UpdatePrescriptionDto,
+  UpdateReferralDto,
 } from './dto/clinical-records.dto';
+
+const nanoidRef = customAlphabet('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 6);
+/** The clinician who reviewed a result, joined separately from the one who ordered it */
+const reviewers = alias(providers, 'reviewers');
 
 export type Encounter = typeof encounters.$inferSelect;
 export type ClinicalNote = typeof clinicalNotes.$inferSelect;
@@ -124,13 +132,33 @@ export class ClinicalRecordsService {
   }
 
   async addPrescription(encounterId: string, input: CreatePrescriptionDto): Promise<typeof prescriptions.$inferSelect> {
-    const [prescription] = await this.db.insert(prescriptions).values({ encounterId, ...input }).returning();
+    const [prescription] = await this.db
+      .insert(prescriptions)
+      .values({ encounterId, ...input, reference: `LC-RX-${nanoidRef()}` })
+      .returning();
     return prescription;
   }
 
   async addReferral(encounterId: string, input: CreateReferralDto): Promise<typeof referrals.$inferSelect> {
-    const [referral] = await this.db.insert(referrals).values({ encounterId, ...input }).returning();
+    const [referral] = await this.db
+      .insert(referrals)
+      .values({ encounterId, ...input, reference: `LC-REF-${nanoidRef()}` })
+      .returning();
     return referral;
+  }
+
+  /** Moves a prescription on, e.g. once it's sent to the pharmacy or dispensed */
+  async updatePrescription(id: string, input: UpdatePrescriptionDto): Promise<typeof prescriptions.$inferSelect> {
+    const [updated] = await this.db.update(prescriptions).set(input).where(eq(prescriptions.id, id)).returning();
+    if (!updated) throw new NotFoundAppException('Prescription');
+    return updated;
+  }
+
+  /** Records what's happened with a referral and what the patient should do next */
+  async updateReferral(id: string, input: UpdateReferralDto): Promise<typeof referrals.$inferSelect> {
+    const [updated] = await this.db.update(referrals).set(input).where(eq(referrals.id, id)).returning();
+    if (!updated) throw new NotFoundAppException('Referral');
+    return updated;
   }
 
   async addDiagnosticOrder(
@@ -248,57 +276,97 @@ export class ClinicalRecordsService {
       .orderBy(desc(carePlans.createdAt));
   }
 
-  async listPrescriptionsForPatient(patientId: string) {
+  /** The patient's prescriptions, newest first; with `id`, just that one */
+  async listPrescriptionsForPatient(patientId: string, id?: string) {
     return this.db
       .select({
         id: prescriptions.id,
         encounterId: prescriptions.encounterId,
+        reference: prescriptions.reference,
+        status: prescriptions.status,
         medicationName: prescriptions.medicationName,
         instructions: prescriptions.instructions,
+        pharmacy: prescriptions.pharmacy,
         createdAt: prescriptions.createdAt,
         prescribedByName: providers.displayName,
       })
       .from(prescriptions)
       .innerJoin(encounters, eq(prescriptions.encounterId, encounters.id))
       .innerJoin(providers, eq(prescriptions.prescribedByProviderId, providers.id))
-      .where(eq(encounters.patientId, patientId))
+      .where(and(eq(encounters.patientId, patientId), id ? eq(prescriptions.id, id) : undefined))
       .orderBy(desc(prescriptions.createdAt));
   }
 
-  async listReferralsForPatient(patientId: string) {
+  async getPrescriptionForPatient(patientId: string, id: string) {
+    const [prescription] = await this.listPrescriptionsForPatient(patientId, id);
+    if (!prescription) throw new NotFoundAppException('Prescription');
+    return prescription;
+  }
+
+  /** The patient's referrals, newest first; with `id`, just that one */
+  async listReferralsForPatient(patientId: string, id?: string) {
     return this.db
       .select({
         id: referrals.id,
         encounterId: referrals.encounterId,
+        reference: referrals.reference,
+        status: referrals.status,
+        specialty: referrals.specialty,
         reason: referrals.reason,
         referredToDescription: referrals.referredToDescription,
+        nextStep: referrals.nextStep,
         createdAt: referrals.createdAt,
         referredByName: providers.displayName,
       })
       .from(referrals)
       .innerJoin(encounters, eq(referrals.encounterId, encounters.id))
       .innerJoin(providers, eq(referrals.referredByProviderId, providers.id))
-      .where(eq(encounters.patientId, patientId))
+      .where(and(eq(encounters.patientId, patientId), id ? eq(referrals.id, id) : undefined))
       .orderBy(desc(referrals.createdAt));
   }
 
-  async listDiagnosticResultsForPatient(patientId: string) {
+  async getReferralForPatient(patientId: string, id: string) {
+    const [referral] = await this.listReferralsForPatient(patientId, id);
+    if (!referral) throw new NotFoundAppException('Referral');
+    return referral;
+  }
+
+  /**
+   * Results a clinician has reviewed, newest first; with `id`, just that one. A result still
+   * awaiting review is never shown to the patient.
+   */
+  async listDiagnosticResultsForPatient(patientId: string, id?: string) {
     return this.db
       .select({
         id: diagnosticResults.id,
         diagnosticOrderId: diagnosticResults.diagnosticOrderId,
+        encounterId: diagnosticOrders.encounterId,
         testName: diagnosticOrders.testName,
         originatingProviderName: diagnosticResults.originatingProviderName,
         reviewStatus: diagnosticResults.reviewStatus,
         reviewedAt: diagnosticResults.reviewedAt,
+        reviewedByName: reviewers.displayName,
         resultSummary: diagnosticResults.resultSummary,
         receivedAt: diagnosticResults.receivedAt,
       })
       .from(diagnosticResults)
       .innerJoin(diagnosticOrders, eq(diagnosticResults.diagnosticOrderId, diagnosticOrders.id))
       .innerJoin(encounters, eq(diagnosticOrders.encounterId, encounters.id))
-      .where(eq(encounters.patientId, patientId))
+      .leftJoin(reviewers, eq(diagnosticResults.reviewedByProviderId, reviewers.id))
+      .where(
+        and(
+          eq(encounters.patientId, patientId),
+          eq(diagnosticResults.reviewStatus, 'reviewed'),
+          id ? eq(diagnosticResults.id, id) : undefined,
+        ),
+      )
       .orderBy(desc(diagnosticResults.receivedAt));
+  }
+
+  async getDiagnosticResultForPatient(patientId: string, id: string) {
+    const [result] = await this.listDiagnosticResultsForPatient(patientId, id);
+    if (!result) throw new NotFoundAppException('Result');
+    return result;
   }
 
   async getConsolidatedRecordsForPatient(patientId: string) {
