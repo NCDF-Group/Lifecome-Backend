@@ -55,8 +55,9 @@ describe('ConsultationService', () => {
   it('rejects a transition that skips states', async () => {
     const service = new ConsultationService(fakeDb(baseSession));
 
-    await expect(service.transition('appointment-1', 'ended')).rejects.toThrow(
-      /Cannot move a consultation from 'waiting' to 'ended'/,
+    // A clinician may end a call that never connected (waiting → ended), but not skip joining.
+    await expect(service.transition('appointment-1', 'connected')).rejects.toThrow(
+      /Cannot move a consultation from 'waiting' to 'connected'/,
     );
   });
 

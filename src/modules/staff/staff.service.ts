@@ -1,6 +1,9 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, count, desc, eq } from 'drizzle-orm';
+import { createHash, randomBytes } from 'node:crypto';
 
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { and, count, desc, eq, gt, isNull } from 'drizzle-orm';
+
+import { AppConfigService } from '../../common/config/configuration';
 import { paginate, type PaginatedResult } from '../../common/dto/pagination.dto';
 import { EmailService } from '../../common/email/email.service';
 import { escapeHtml, renderEmailLayout } from '../../common/email/templates';
@@ -8,11 +11,13 @@ import { AppException, NotFoundAppException } from '../../common/errors/app-exce
 import { matchesImageType } from '../../common/images/image-type';
 import { hashPassword, verifyPassword } from '../../common/security/password';
 import { DRIZZLE, type Database } from '../../db/client';
-import { providers, staffAccounts, staffAvatars } from '../../db/schema';
+import { providers, staffAccounts, staffAvatars, staffInvitations } from '../../db/schema';
 import {
   MAX_AVATAR_BYTES,
   type ChangeOwnPasswordDto,
   type CreateStaffDto,
+  type CreateStaffInvitationDto,
+  type AcceptStaffInvitationDto,
   type ListStaffQueryDto,
   type UpdateOwnProfileDto,
   type UpdateStaffDto,
@@ -21,6 +26,25 @@ import {
 
 export type StaffAccount = typeof staffAccounts.$inferSelect;
 export type StaffSummary = Omit<StaffAccount, 'passwordHash'>;
+
+const STAFF_INVITATION_TTL_MS = 2 * 60 * 1000;
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export type StaffInvitationPreview =
+  | { ok: true; id: string; email: string; fullName: string; role: StaffAccount['role']; expiresAt: Date }
+  | { ok: false; reason: 'invalid' | 'expired' | 'revoked' | 'accepted' };
+
+export interface CreatedStaffInvitation {
+  inviteId: string;
+  staff: StaffSummary;
+  inviteUrl: string;
+  expiresAt: Date;
+  temporaryPassword: string;
+  emailSent: boolean;
+}
 
 function toSummary(account: StaffAccount): StaffSummary {
   const summary: Partial<StaffAccount> = { ...account };
@@ -37,6 +61,7 @@ export class StaffService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly email: EmailService,
+    private readonly config: AppConfigService,
   ) {}
 
   /** A clinician login must point at a real provider profile; no other role may carry one. */
@@ -66,6 +91,181 @@ export class StaffService {
         HttpStatus.FORBIDDEN,
       );
     }
+  }
+
+  /**
+   * Creates a pending staff account and a two-minute, one-time password-setup link. The temporary
+   * password is returned only in this response for the master admin to share out of band; it is
+   * never emailed or stored in plaintext. A staff member cannot sign in until the link is accepted.
+   */
+  async createInvitation(actorId: string, input: CreateStaffInvitationDto): Promise<CreatedStaffInvitation> {
+    await this.assertMaster(actorId);
+    const email = input.email.trim().toLowerCase();
+    const providerId = await this.resolveProviderId(input.role, input.providerId);
+    const [existing] = await this.db.select({ id: staffAccounts.id }).from(staffAccounts).where(eq(staffAccounts.email, email));
+    if (existing) {
+      throw new AppException('STAFF_EMAIL_TAKEN', 'A staff account with this email already exists.', HttpStatus.CONFLICT);
+    }
+
+    const token = randomBytes(32).toString('base64url');
+    const temporaryPassword = input.temporaryPassword ?? randomBytes(18).toString('base64url');
+    const passwordHash = await hashPassword(temporaryPassword);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + STAFF_INVITATION_TTL_MS);
+    const [created, invitation] = await this.db.transaction(async (tx) => {
+      const [account] = await tx
+        .insert(staffAccounts)
+        .values({
+          email,
+          passwordHash,
+          fullName: input.fullName,
+          role: input.role,
+          providerId,
+          status: 'pending',
+        })
+        .returning();
+      const [invite] = await tx
+        .insert(staffInvitations)
+        .values({
+          staffAccountId: account.id,
+          tokenHash: hashToken(token),
+          createdBy: actorId,
+          expiresAt,
+        })
+        .returning();
+      return [account, invite] as const;
+    });
+
+    const inviteUrl = `${this.config.staffInviteBaseUrl}/${token}`;
+    const emailSent = await this.sendInvitationEmail(created, inviteUrl);
+    return {
+      inviteId: invitation.id,
+      staff: toSummary(created),
+      inviteUrl,
+      expiresAt,
+      temporaryPassword,
+      emailSent,
+    };
+  }
+
+  /** Creates a fresh token and temporary password for a pending account whose previous link expired. */
+  async reissueInvitation(actorId: string, inviteId: string): Promise<CreatedStaffInvitation> {
+    await this.assertMaster(actorId);
+    const [previous] = await this.db.select().from(staffInvitations).where(eq(staffInvitations.id, inviteId));
+    if (!previous) throw new NotFoundAppException('Staff invitation');
+    const [account] = await this.db.select().from(staffAccounts).where(eq(staffAccounts.id, previous.staffAccountId));
+    if (!account) throw new NotFoundAppException('Staff account');
+    if (account.status !== 'pending' || previous.acceptedAt) {
+      throw new AppException('STAFF_INVITE_ALREADY_USED', 'This staff invitation is no longer pending.', HttpStatus.CONFLICT);
+    }
+
+    const token = randomBytes(32).toString('base64url');
+    const temporaryPassword = randomBytes(18).toString('base64url');
+    const passwordHash = await hashPassword(temporaryPassword);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + STAFF_INVITATION_TTL_MS);
+    const invitation = await this.db.transaction(async (tx) => {
+      await tx
+        .update(staffInvitations)
+        .set({ revokedAt: now })
+        .where(and(eq(staffInvitations.staffAccountId, account.id), isNull(staffInvitations.acceptedAt), isNull(staffInvitations.revokedAt)));
+      await tx.update(staffAccounts).set({ passwordHash, updatedAt: now }).where(eq(staffAccounts.id, account.id));
+      const [created] = await tx
+        .insert(staffInvitations)
+        .values({ staffAccountId: account.id, tokenHash: hashToken(token), createdBy: actorId, expiresAt })
+        .returning();
+      return created;
+    });
+
+    const inviteUrl = `${this.config.staffInviteBaseUrl}/${token}`;
+    const emailSent = await this.sendInvitationEmail(account, inviteUrl);
+    return {
+      inviteId: invitation.id,
+      staff: toSummary({ ...account, passwordHash }),
+      inviteUrl,
+      expiresAt,
+      temporaryPassword,
+      emailSent,
+    };
+  }
+
+  private async sendInvitationEmail(account: StaffAccount, inviteUrl: string): Promise<boolean> {
+    return this.email.send({
+      to: account.email,
+      subject: 'Set up your LifeCome Live staff account',
+      html: renderEmailLayout({
+        heading: 'Finish setting up your staff account',
+        bodyHtml: `
+          <p style="margin:0 0 16px 0;">Hi ${escapeHtml(account.fullName)},</p>
+          <p style="margin:0 0 16px 0;">You were invited to LifeCome Live as <strong>${escapeHtml(account.role)}</strong>.</p>
+          <p style="margin:0 0 16px 0;">Use the link below within 2 minutes to create your password. Your temporary password is not included in this email.</p>
+          <p style="margin:0 0 16px 0;"><a href="${escapeHtml(inviteUrl)}">Set your password</a></p>
+          <p style="margin:0;">After setting your password, sign in with this email address and the password you created.</p>
+        `,
+      }),
+    });
+  }
+
+  async previewInvitation(token: string): Promise<StaffInvitationPreview> {
+    const tokenHash = hashToken(token);
+    const [row] = await this.db
+      .select({
+        id: staffInvitations.id,
+        email: staffAccounts.email,
+        fullName: staffAccounts.fullName,
+        role: staffAccounts.role,
+        status: staffAccounts.status,
+        expiresAt: staffInvitations.expiresAt,
+        acceptedAt: staffInvitations.acceptedAt,
+        revokedAt: staffInvitations.revokedAt,
+      })
+      .from(staffInvitations)
+      .innerJoin(staffAccounts, eq(staffInvitations.staffAccountId, staffAccounts.id))
+      .where(eq(staffInvitations.tokenHash, tokenHash));
+    if (!row) return { ok: false, reason: 'invalid' };
+    if (row.acceptedAt || row.status === 'active') return { ok: false, reason: 'accepted' };
+    if (row.revokedAt) return { ok: false, reason: 'revoked' };
+    if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: 'expired' };
+    return { ok: true, id: row.id, email: row.email, fullName: row.fullName, role: row.role, expiresAt: row.expiresAt };
+  }
+
+  /** Atomically consumes a live link, sets the staff member's chosen password, and activates the account. */
+  async acceptInvitation(token: string, input: AcceptStaffInvitationDto): Promise<StaffSummary> {
+    const preview = await this.previewInvitation(token);
+    if (!preview.ok) {
+      const message = preview.reason === 'expired' ? 'This invitation link has expired.' : 'This invitation link is no longer valid.';
+      throw new AppException('STAFF_INVITE_INVALID', message, HttpStatus.GONE);
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    const now = new Date();
+    return this.db.transaction(async (tx) => {
+      const [claimed] = await tx
+        .update(staffInvitations)
+        .set({ acceptedAt: now })
+        .where(
+          and(
+            eq(staffInvitations.id, preview.id),
+            isNull(staffInvitations.acceptedAt),
+            isNull(staffInvitations.revokedAt),
+            gt(staffInvitations.expiresAt, now),
+          ),
+        )
+        .returning({ staffAccountId: staffInvitations.staffAccountId });
+      if (!claimed) {
+        throw new AppException('STAFF_INVITE_INVALID', 'This invitation link is no longer valid.', HttpStatus.GONE);
+      }
+
+      const [updated] = await tx
+        .update(staffAccounts)
+        .set({ passwordHash, status: 'active', updatedAt: now })
+        .where(and(eq(staffAccounts.id, claimed.staffAccountId), eq(staffAccounts.status, 'pending')))
+        .returning();
+      if (!updated) {
+        throw new AppException('STAFF_INVITE_INVALID', 'This invitation link is no longer valid.', HttpStatus.GONE);
+      }
+      return toSummary(updated);
+    });
   }
 
   async create(actorId: string, input: CreateStaffDto): Promise<StaffSummary> {
@@ -233,10 +433,18 @@ export class StaffService {
   /** Used by `AuthService.login` only — never returns the password hash outward. */
   async verifyCredentials(email: string, password: string): Promise<StaffSummary | null> {
     const [account] = await this.db.select().from(staffAccounts).where(eq(staffAccounts.email, email));
-    if (!account || account.status !== 'active') return null;
+    if (!account) return null;
 
     const valid = await verifyPassword(password, account.passwordHash);
     if (!valid) return null;
+    if (account.status === 'pending') {
+      throw new AppException(
+        'STAFF_PASSWORD_SETUP_REQUIRED',
+        'Use your invitation link to set a new password before signing in.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    if (account.status !== 'active') return null;
 
     const [updated] = await this.db
       .update(staffAccounts)

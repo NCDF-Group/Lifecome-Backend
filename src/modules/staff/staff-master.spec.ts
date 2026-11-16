@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { AppConfigService } from '../../common/config/configuration';
 import type { EmailService } from '../../common/email/email.service';
 import type { Database } from '../../db/client';
 import { StaffService } from './staff.service';
@@ -38,39 +39,40 @@ function fakeDb(lookups: string[]) {
 }
 
 const email = { send: vi.fn().mockResolvedValue(true) } as unknown as EmailService;
+const config = { staffInviteBaseUrl: 'https://admin.lifecome.test/invite' } as unknown as AppConfigService;
 const newStaff = { email: 'n@lifecome.test', password: 'long-enough-1', fullName: 'New', role: 'support_agent' as const };
 
 describe('master admin', () => {
   it('lets the master create a staff account', async () => {
     // actor check, then the email-taken check finds nothing
     const { db, writes } = fakeDb([MASTER_ID, 'none']);
-    await new StaffService(db, email).create(MASTER_ID, newStaff);
+    await new StaffService(db, email, config).create(MASTER_ID, newStaff);
     expect(writes).toHaveLength(1);
   });
 
   it('refuses account creation by any other admin', async () => {
     const { db, writes } = fakeDb([ADMIN_ID]);
-    await expect(new StaffService(db, email).create(ADMIN_ID, newStaff)).rejects.toMatchObject({ code: 'MASTER_ADMIN_REQUIRED' });
+    await expect(new StaffService(db, email, config).create(ADMIN_ID, newStaff)).rejects.toMatchObject({ code: 'MASTER_ADMIN_REQUIRED' });
     expect(writes).toHaveLength(0);
   });
 
   it('refuses role changes by any other admin', async () => {
     const { db } = fakeDb([ADMIN_ID]);
-    await expect(new StaffService(db, email).update(ADMIN_ID, TARGET_ID, { role: 'hmo_operations' })).rejects.toMatchObject({
+    await expect(new StaffService(db, email, config).update(ADMIN_ID, TARGET_ID, { role: 'hmo_operations' })).rejects.toMatchObject({
       code: 'MASTER_ADMIN_REQUIRED',
     });
   });
 
   it('lets the master assign a role', async () => {
     const { db, writes } = fakeDb([MASTER_ID, TARGET_ID]);
-    const updated = await new StaffService(db, email).update(MASTER_ID, TARGET_ID, { role: 'hmo_operations' });
+    const updated = await new StaffService(db, email, config).update(MASTER_ID, TARGET_ID, { role: 'hmo_operations' });
     expect(updated.role).toBe('hmo_operations');
     expect(writes).toHaveLength(1);
   });
 
   it("protects the master's own role and status", async () => {
     const { db } = fakeDb([MASTER_ID, MASTER_ID]);
-    await expect(new StaffService(db, email).update(MASTER_ID, MASTER_ID, { status: 'suspended' })).rejects.toMatchObject({
+    await expect(new StaffService(db, email, config).update(MASTER_ID, MASTER_ID, { status: 'suspended' })).rejects.toMatchObject({
       code: 'MASTER_ADMIN_PROTECTED',
     });
   });

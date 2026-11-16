@@ -26,6 +26,8 @@ export const envSchema = z.object({
   // Signs the operations-console staff JWT (see common/auth/) — deliberately a separate secret
   // from SESSION_JWT_SECRET, which is only ever an OTP-hashing pepper for patient sign-in.
   STAFF_JWT_SECRET: z.string().min(16, 'STAFF_JWT_SECRET must be at least 16 characters'),
+  // Absolute base URL for the one-time staff password setup page; the token is appended to it.
+  STAFF_INVITE_BASE_URL: z.url().default('https://api.lifecomelive.com/api/v1/admin/auth/invites'),
 
   // Integration credentials are optional in every environment except production, where the
   // relevant module (payment, notifications, consultation) fails fast if it is actually used

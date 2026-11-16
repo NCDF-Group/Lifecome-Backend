@@ -54,7 +54,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: production
-      url: https://www.lifecomelive.com/api/docs
+      url: https://api.lifecomelive.com/api/docs
     env:
       APP_DIR: /opt/lifecome-api
       TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
@@ -103,7 +103,7 @@ jobs:
           exit 1
 
       - name: Check the public endpoint
-        run: curl -fsS --retry 5 --retry-delay 3 https://www.lifecomelive.com/api/v1/health/ready
+        run: curl -fsS --retry 5 --retry-delay 3 https://api.lifecomelive.com/api/v1/health/ready
 
       - name: Remove old images
         if: success()

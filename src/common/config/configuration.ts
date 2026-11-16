@@ -43,6 +43,10 @@ export class AppConfigService {
     return this.config.get('STAFF_JWT_SECRET', { infer: true });
   }
 
+  get staffInviteBaseUrl(): string {
+    return this.config.get('STAFF_INVITE_BASE_URL', { infer: true }).replace(/\/+$/, '');
+  }
+
   get patientSessionIdleTimeoutSeconds(): number {
     return this.config.get('PATIENT_SESSION_IDLE_TIMEOUT_MINUTES', { infer: true }) * 60;
   }

@@ -11,7 +11,7 @@ export const StaffRoleSchema = z.enum([
   'clinician',
 ]);
 
-export const StaffStatusSchema = z.enum(['active', 'suspended']);
+export const StaffStatusSchema = z.enum(['pending', 'active', 'suspended']);
 
 export const CreateStaffSchema = z.object({
   email: z.email(),
@@ -26,10 +26,33 @@ export class CreateStaffDto extends createZodDto(CreateStaffSchema) {}
 export const UpdateStaffSchema = z.object({
   fullName: z.string().min(1).max(200).optional(),
   role: StaffRoleSchema.optional(),
-  status: StaffStatusSchema.optional(),
+  // Pending is reserved for the invitation flow and cannot be set manually from the console.
+  status: z.enum(['active', 'suspended']).optional(),
   providerId: z.uuid().nullable().optional(),
 });
 export class UpdateStaffDto extends createZodDto(UpdateStaffSchema) {}
+
+export const CreateStaffInvitationSchema = z.object({
+  email: z.email(),
+  fullName: z.string().trim().min(1).max(200),
+  role: StaffRoleSchema,
+  /** Required for `clinician`: the provider profile this doctor's login works as. */
+  providerId: z.uuid().optional(),
+  /** Optional administrator-chosen temporary password; otherwise a random one is generated. */
+  temporaryPassword: z.string().min(10).max(200).optional(),
+});
+export class CreateStaffInvitationDto extends createZodDto(CreateStaffInvitationSchema) {}
+
+export const AcceptStaffInvitationSchema = z
+  .object({
+    newPassword: z.string().min(10).max(200),
+    confirmPassword: z.string().min(10).max(200),
+  })
+  .refine((input) => input.newPassword === input.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match.',
+  });
+export class AcceptStaffInvitationDto extends createZodDto(AcceptStaffInvitationSchema) {}
 
 /** `PATCH /admin/staff/me` — what a staff member may change about themselves. Email and role are
  * deliberately absent: email is the sign-in identity baked into the JWT, and role changes need a
