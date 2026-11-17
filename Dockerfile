@@ -12,8 +12,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev
-COPY --from=build /app/dist ./dist
-# Owned by node so the migrator can read them whatever permissions the host checkout has.
+# Both owned by node so the app and the migrator can read them whatever permissions the host
+# checkout has: a file the server's git pull writes as owner-only would otherwise be unreadable.
+COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/drizzle ./drizzle
 EXPOSE 3001
 USER node
