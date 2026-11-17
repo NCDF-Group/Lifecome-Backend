@@ -21,10 +21,12 @@ async function main(): Promise<void> {
   await migrate(db, { migrationsFolder: './drizzle' });
   console.log('Migrations applied.');
 
-  await sql.end();
+  // Close within 5 seconds, and exit even if a connection lingers: a deploy waits on this process
+  // finishing, and the container's CMD only starts the API once it has.
+  await sql.end({ timeout: 5 });
 }
 
-main().catch((error: unknown) => {
+main().then(() => process.exit(0)).catch((error: unknown) => {
   console.error('Migration failed:', error);
   process.exit(1);
 });

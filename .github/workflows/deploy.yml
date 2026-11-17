@@ -65,13 +65,39 @@ jobs:
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        # Every check below names the secret at fault without printing it: only key fingerprints,
+        # which are safe to show, appear in the log.
         run: |
+          for name in DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS DEPLOY_HOST DEPLOY_USER; do
+            case "$name" in
+              DEPLOY_HOST) value="${TARGET#*@}" ;;
+              DEPLOY_USER) value="${TARGET%@*}" ;;
+              *) value="${!name}" ;;
+            esac
+            if [ -z "$value" ]; then echo "::error::The $name secret is missing or empty."; exit 1; fi
+          done
+
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          # Strip Windows line endings, which a key copied on Windows can carry and ssh rejects
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
-          ssh -o BatchMode=yes "$TARGET" true
+
+          if ! ssh-keygen -y -P "" -f ~/.ssh/id_ed25519 > /tmp/deploy_key.pub 2>/dev/null; then
+            echo "::error::DEPLOY_SSH_KEY isn't a usable private key: it has a passphrase, or wasn't pasted whole (BEGIN to END lines)."
+            exit 1
+          fi
+          echo "Deploy key fingerprint: $(ssh-keygen -lf /tmp/deploy_key.pub | awk '{print $2}')"
+          if ! ssh-keygen -F "${TARGET#*@}" -f ~/.ssh/known_hosts > /dev/null; then
+            echo "::error::DEPLOY_KNOWN_HOSTS has no entry for ${TARGET#*@}. Paste the output of: ssh-keyscan ${TARGET#*@}"
+            exit 1
+          fi
+
+          if ! ssh -o BatchMode=yes -o ConnectTimeout=20 "$TARGET" true; then
+            echo "::error::Couldn't log in as ${TARGET%@*}. If the message above says 'Permission denied', add the public key with the fingerprint above to that user's ~/.ssh/authorized_keys on the server."
+            exit 1
+          fi
 
       - name: Sync code to the server
         run: |
