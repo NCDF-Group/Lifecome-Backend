@@ -24,6 +24,7 @@ export interface BookingsTrendPoint {
 export interface DashboardSummary {
   totals: {
     patients: number;
+    providers: number;
     activeProviders: number;
     bookings: number;
     successfulPayments: { count: number; amountKobo: number };
@@ -46,6 +47,7 @@ export class AdminDashboardService {
   async getSummary(): Promise<DashboardSummary> {
     const [
       [{ patientCount }],
+      [{ providerCount }],
       [{ activeProviderCount }],
       [{ bookingCount }],
       [{ successfulCount, successfulAmountKobo }],
@@ -55,6 +57,7 @@ export class AdminDashboardService {
       byMarket,
     ] = await Promise.all([
       this.db.select({ patientCount: count() }).from(patients),
+      this.db.select({ providerCount: count() }).from(providers),
       this.db.select({ activeProviderCount: count() }).from(providers).where(eq(providers.networkStatus, 'active')),
       this.db.select({ bookingCount: count() }).from(appointments),
       this.db
@@ -76,6 +79,7 @@ export class AdminDashboardService {
     return {
       totals: {
         patients: patientCount,
+        providers: providerCount,
         activeProviders: activeProviderCount,
         bookings: bookingCount,
         successfulPayments: { count: successfulCount, amountKobo: successfulAmountKobo },

@@ -65,6 +65,9 @@ export class UpdateOwnProfileDto extends createZodDto(UpdateOwnProfileSchema) {}
 export const ChangeOwnPasswordSchema = z.object({
   currentPassword: z.string().min(1).max(200),
   newPassword: z.string().min(10).max(200),
+}).refine((input) => input.currentPassword !== input.newPassword, {
+  path: ['newPassword'],
+  message: 'Choose a password that is different from your current password.',
 });
 export class ChangeOwnPasswordDto extends createZodDto(ChangeOwnPasswordSchema) {}
 

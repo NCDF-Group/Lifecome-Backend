@@ -75,7 +75,7 @@ export class StaffController {
     return this.staff.create(staff.sub, body);
   }
 
-  /** Creates a pending staff account, a two-minute password-setup link, and a one-time temporary password. */
+  /** Creates a pending staff account, a three-minute password-setup link, and a one-time temporary password. */
   @Roles('platform_administrator')
   @Post('invitations')
   createInvitation(
@@ -103,6 +103,16 @@ export class StaffController {
   @HttpCode(HttpStatus.NO_CONTENT)
   revokeInvitation(@CurrentStaff() staff: StaffTokenPayload, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     return this.staff.revokeInvitation(staff.sub, id);
+  }
+
+  @Roles('platform_administrator')
+  @Delete('invitations/:id/account')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteRevokedInvitationAccount(
+    @CurrentStaff() staff: StaffTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    return this.staff.deleteRevokedInvitationAccount(staff.sub, id);
   }
 
   @Get()

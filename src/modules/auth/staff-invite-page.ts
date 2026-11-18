@@ -24,7 +24,7 @@ export function renderStaffInvitePage(preview: StaffInvitationPreview, token?: s
   const content = preview.ok
     ? `
         <p class="intro">${escapeHtml(preview.fullName)}, you were invited as <strong>${escapeHtml(preview.role)}</strong>.</p>
-        <p class="sub">Create a new password to activate your account. This link expires in 2 minutes.</p>
+        <p class="sub">Create a new password to activate your account. This link expires in 3 minutes.</p>
         <form id="invite-form" data-accept-url="/api/v1/admin/auth/invites/${encodeURIComponent(token ?? '')}/accept">
           <label for="new-password">New password</label>
           <input id="new-password" name="newPassword" type="password" minlength="10" maxlength="200" autocomplete="new-password" required />

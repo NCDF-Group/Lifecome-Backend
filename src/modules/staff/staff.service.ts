@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { and, count, desc, eq, gt, isNull } from 'drizzle-orm';
 
 import { AppConfigService } from '../../common/config/configuration';
@@ -12,6 +12,7 @@ import { matchesImageType } from '../../common/images/image-type';
 import { hashPassword, verifyPassword } from '../../common/security/password';
 import { DRIZZLE, type Database } from '../../db/client';
 import { providers, staffAccounts, staffAvatars, staffInvitations } from '../../db/schema';
+import { AuditService } from '../audit/audit.service';
 import {
   MAX_AVATAR_BYTES,
   type ChangeOwnPasswordDto,
@@ -27,7 +28,7 @@ import {
 export type StaffAccount = typeof staffAccounts.$inferSelect;
 export type StaffSummary = Omit<StaffAccount, 'passwordHash'>;
 
-const STAFF_INVITATION_TTL_MS = 2 * 60 * 1000;
+const STAFF_INVITATION_TTL_MS = 3 * 60 * 1000;
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -62,6 +63,7 @@ export class StaffService {
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly email: EmailService,
     private readonly config: AppConfigService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   /** A clinician login must point at a real provider profile; no other role may carry one. */
@@ -94,7 +96,7 @@ export class StaffService {
   }
 
   /**
-   * Creates a pending staff account and a two-minute, one-time password-setup link. The temporary
+   * Creates a pending staff account and a three-minute, one-time password-setup link. The temporary
    * password is returned only in this response for the master admin to share out of band; it is
    * never emailed or stored in plaintext. A staff member cannot sign in until the link is accepted.
    */
@@ -245,6 +247,48 @@ export class StaffService {
       .where(eq(staffInvitations.id, inviteId));
   }
 
+  /** Delete an unactivated account after its invitation has been revoked, freeing the email for a new invite. */
+  async deleteRevokedInvitationAccount(actorId: string, inviteId: string): Promise<void> {
+    await this.assertMaster(actorId);
+    const [row] = await this.db
+      .select({
+        staffAccountId: staffAccounts.id,
+        accountStatus: staffAccounts.status,
+        isMaster: staffAccounts.isMaster,
+        acceptedAt: staffInvitations.acceptedAt,
+        revokedAt: staffInvitations.revokedAt,
+      })
+      .from(staffInvitations)
+      .innerJoin(staffAccounts, eq(staffInvitations.staffAccountId, staffAccounts.id))
+      .where(eq(staffInvitations.id, inviteId));
+    if (!row) throw new NotFoundAppException('Staff invitation');
+    if (row.isMaster || row.acceptedAt || row.accountStatus !== 'pending') {
+      throw new AppException(
+        'STAFF_ACCOUNT_DELETE_NOT_ALLOWED',
+        'Only a staff account that has not completed invitation setup can be deleted here.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (!row.revokedAt) {
+      throw new AppException('STAFF_INVITE_MUST_BE_REVOKED', 'Revoke the invitation before deleting its account.', HttpStatus.CONFLICT);
+    }
+
+    const [deleted] = await this.db
+      .delete(staffAccounts)
+      .where(and(eq(staffAccounts.id, row.staffAccountId), eq(staffAccounts.status, 'pending'), eq(staffAccounts.isMaster, false)))
+      .returning({ id: staffAccounts.id });
+    if (!deleted) throw new NotFoundAppException('Pending staff account');
+
+    await this.audit?.record({
+      actorType: 'staff',
+      actorId,
+      action: 'admin_action',
+      resourceType: 'staff_account',
+      resourceId: deleted.id,
+      metadata: { action: 'pending_invitation_account_deleted', invitationId: inviteId },
+    });
+  }
+
   private async sendInvitationEmail(account: StaffAccount, inviteUrl: string): Promise<boolean> {
     return this.email.send({
       to: account.email,
@@ -254,7 +298,7 @@ export class StaffService {
         bodyHtml: `
           <p style="margin:0 0 16px 0;">Hi ${escapeHtml(account.fullName)},</p>
           <p style="margin:0 0 16px 0;">You were invited to LifeCome Live as <strong>${escapeHtml(account.role)}</strong>.</p>
-          <p style="margin:0 0 16px 0;">Use the link below within 2 minutes to create your password. Your temporary password is not included in this email.</p>
+          <p style="margin:0 0 16px 0;">Use the link below within 3 minutes to create your password. Your temporary password is not included in this email.</p>
           <p style="margin:0 0 16px 0;"><a href="${escapeHtml(inviteUrl)}">Set your password</a></p>
           <p style="margin:0;">After setting your password, sign in with this email address and the password you created.</p>
         `,
