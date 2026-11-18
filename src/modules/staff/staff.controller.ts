@@ -105,6 +105,16 @@ export class StaffController {
     return this.staff.revokeInvitation(staff.sub, id);
   }
 
+  @Roles('platform_administrator')
+  @Delete('invitations/:id/account')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteRevokedInvitationAccount(
+    @CurrentStaff() staff: StaffTokenPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    return this.staff.deleteRevokedInvitationAccount(staff.sub, id);
+  }
+
   @Get()
   list(@Query() query: ListStaffQueryDto) {
     return this.staff.list(query);

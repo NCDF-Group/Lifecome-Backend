@@ -207,6 +207,15 @@ surface rather than the patient-facing endpoints above:
   `POST /admin/staff/invitations/:inviteId/reissue` for a fresh link and temporary password.
   `STAFF_INVITE_BASE_URL` controls the public link base; it defaults to the production API URL and
   is set to localhost in `.env.example` for local development.
+- **Invitation removal:** `DELETE /admin/staff/invitations/:inviteId` revokes an unused link. After
+  revocation, `DELETE /admin/staff/invitations/:inviteId/account` removes the still-pending staff
+  account and frees its email for a new invitation. Accepted or active staff accounts cannot be
+  deleted through this invitation endpoint.
+- **Staff password changes:** `POST /admin/staff/me/password` lets any signed-in staff member change
+  their own password after providing the current password and a new password of at least 10
+  characters. The admin and professional portal provide the corresponding account page.
+- **Dashboard totals:** `GET /admin/dashboard` reports the total registered patients and providers,
+  as well as active providers, bookings, payment totals and the booking trend.
 - Every `/admin/*` route is behind `JwtAuthGuard` (verifies the bearer token) and `RolesGuard`
   (`common/auth/`) — `@Roles('platform_administrator')` on a handler restricts it further; no
   `@Roles()` at all means "any signed-in staff member."
