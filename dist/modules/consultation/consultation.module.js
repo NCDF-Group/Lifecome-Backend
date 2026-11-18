@@ -12,6 +12,7 @@ const _common = require("@nestjs/common");
 const _bookingmodule = require("../booking/booking.module");
 const _consultationcontroller = require("./consultation.controller");
 const _consultationservice = require("./consultation.service");
+const _dailycallprovider = require("./daily-call.provider");
 function _ts_decorate(decorators, target, key, desc) {
     var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
     if (typeof Reflect === "object" && typeof Reflect.decorate === "function") {
@@ -36,7 +37,8 @@ ConsultationModule = _ts_decorate([
             _consultationcontroller.ConsultationController
         ],
         providers: [
-            _consultationservice.ConsultationService
+            _consultationservice.ConsultationService,
+            _dailycallprovider.DailyCallProvider
         ],
         exports: [
             _consultationservice.ConsultationService

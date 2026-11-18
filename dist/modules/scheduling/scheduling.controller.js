@@ -37,8 +37,8 @@ function _ts_param(paramIndex, decorator) {
     };
 }
 let SchedulingController = class SchedulingController {
-    /** View 13 — Choose Appointment Time. */ listAvailable(providerId) {
-        return this.scheduling.listAvailable(providerId);
+    /** View 13 — Choose Appointment Time. */ listAvailable(providerId, query) {
+        return this.scheduling.listAvailable(providerId, query.clinicId);
     }
     createSlot(body) {
         return this.scheduling.createSlot(body);
@@ -54,9 +54,11 @@ _ts_decorate([
     (0, _common.UseGuards)(_commonauthmodule.PatientAuthGuard),
     (0, _common.Get)('providers/:providerId/availability'),
     _ts_param(0, (0, _common.Param)('providerId', _common.ParseUUIDPipe)),
+    _ts_param(1, (0, _common.Query)()),
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
-        String
+        String,
+        typeof _schedulingdto.AvailabilityQueryDto === "undefined" ? Object : _schedulingdto.AvailabilityQueryDto
     ]),
     _ts_metadata("design:returntype", typeof Promise === "undefined" ? Object : Promise)
 ], SchedulingController.prototype, "listAvailable", null);

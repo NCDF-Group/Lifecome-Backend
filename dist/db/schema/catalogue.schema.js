@@ -15,7 +15,7 @@ const clinicalServices = (0, _pgcore.pgTable)('clinical_services', {
     name: (0, _pgcore.text)('name').notNull(),
     description: (0, _pgcore.text)('description'),
     defaultDurationMinutes: (0, _pgcore.integer)('default_duration_minutes').notNull().default(30),
-    basePriceKobo: (0, _pgcore.integer)('base_price_kobo').notNull(),
+    /** In pence: the service runs in the UK, and the name is left over from pricing in naira. */ basePriceKobo: (0, _pgcore.integer)('base_price_kobo').notNull(),
     isActive: (0, _pgcore.boolean)('is_active').notNull().default(true),
     createdAt: (0, _pgcore.timestamp)('created_at', {
         withTimezone: true

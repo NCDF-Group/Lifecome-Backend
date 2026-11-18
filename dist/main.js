@@ -24,7 +24,9 @@ async function bootstrap() {
     const app = await _core.NestFactory.create(_appmodule.AppModule, new _platformfastify.FastifyAdapter({
         trustProxy: true
     }), {
-        bufferLogs: true
+        bufferLogs: true,
+        // Keeps each request's original bytes on `request.rawBody`, which the Stripe webhook signature is checked against
+        rawBody: true
     });
     const config = app.get(_configuration.AppConfigService);
     app.useLogger(app.get(_nestjspino.Logger));

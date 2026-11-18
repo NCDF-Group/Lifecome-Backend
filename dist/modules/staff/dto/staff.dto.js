@@ -9,6 +9,12 @@ function _export(target, all) {
     });
 }
 _export(exports, {
+    get AcceptStaffInvitationDto () {
+        return AcceptStaffInvitationDto;
+    },
+    get AcceptStaffInvitationSchema () {
+        return AcceptStaffInvitationSchema;
+    },
     get ChangeOwnPasswordDto () {
         return ChangeOwnPasswordDto;
     },
@@ -17,6 +23,12 @@ _export(exports, {
     },
     get CreateStaffDto () {
         return CreateStaffDto;
+    },
+    get CreateStaffInvitationDto () {
+        return CreateStaffInvitationDto;
+    },
+    get CreateStaffInvitationSchema () {
+        return CreateStaffInvitationSchema;
     },
     get CreateStaffSchema () {
         return CreateStaffSchema;
@@ -64,6 +76,7 @@ const StaffRoleSchema = _zod.z.enum([
     'clinician'
 ]);
 const StaffStatusSchema = _zod.z.enum([
+    'pending',
     'active',
     'suspended'
 ]);
@@ -79,10 +92,34 @@ let CreateStaffDto = class CreateStaffDto extends (0, _zoddto.createZodDto)(Crea
 const UpdateStaffSchema = _zod.z.object({
     fullName: _zod.z.string().min(1).max(200).optional(),
     role: StaffRoleSchema.optional(),
-    status: StaffStatusSchema.optional(),
+    // Pending is reserved for the invitation flow and cannot be set manually from the console.
+    status: _zod.z.enum([
+        'active',
+        'suspended'
+    ]).optional(),
     providerId: _zod.z.uuid().nullable().optional()
 });
 let UpdateStaffDto = class UpdateStaffDto extends (0, _zoddto.createZodDto)(UpdateStaffSchema) {
+};
+const CreateStaffInvitationSchema = _zod.z.object({
+    email: _zod.z.email(),
+    fullName: _zod.z.string().trim().min(1).max(200),
+    role: StaffRoleSchema,
+    /** Required for `clinician`: the provider profile this doctor's login works as. */ providerId: _zod.z.uuid().optional(),
+    /** Optional administrator-chosen temporary password; otherwise a random one is generated. */ temporaryPassword: _zod.z.string().min(10).max(200).optional()
+});
+let CreateStaffInvitationDto = class CreateStaffInvitationDto extends (0, _zoddto.createZodDto)(CreateStaffInvitationSchema) {
+};
+const AcceptStaffInvitationSchema = _zod.z.object({
+    newPassword: _zod.z.string().min(10).max(200),
+    confirmPassword: _zod.z.string().min(10).max(200)
+}).refine((input)=>input.newPassword === input.confirmPassword, {
+    path: [
+        'confirmPassword'
+    ],
+    message: 'Passwords do not match.'
+});
+let AcceptStaffInvitationDto = class AcceptStaffInvitationDto extends (0, _zoddto.createZodDto)(AcceptStaffInvitationSchema) {
 };
 const UpdateOwnProfileSchema = _zod.z.object({
     fullName: _zod.z.string().trim().min(1).max(200)

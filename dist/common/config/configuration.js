@@ -69,6 +69,21 @@ let AppConfigService = class AppConfigService {
             infer: true
         });
     }
+    get staffInviteBaseUrl() {
+        return this.config.get('STAFF_INVITE_BASE_URL', {
+            infer: true
+        }).replace(/\/+$/, '');
+    }
+    get patientSessionIdleTimeoutSeconds() {
+        return this.config.get('PATIENT_SESSION_IDLE_TIMEOUT_MINUTES', {
+            infer: true
+        }) * 60;
+    }
+    get patientSessionMaxSeconds() {
+        return this.config.get('PATIENT_SESSION_MAX_HOURS', {
+            infer: true
+        }) * 60 * 60;
+    }
     get allowSelfConfirmBookings() {
         return this.config.get('ALLOW_SELF_CONFIRM_BOOKINGS', {
             infer: true
@@ -78,6 +93,21 @@ let AppConfigService = class AppConfigService {
         return this.config.get('PAYMENT_WEBHOOK_SECRET', {
             infer: true
         });
+    }
+    get stripeSecretKey() {
+        return this.config.get('STRIPE_SECRET_KEY', {
+            infer: true
+        });
+    }
+    get stripeWebhookSecret() {
+        return this.config.get('STRIPE_WEBHOOK_SECRET', {
+            infer: true
+        });
+    }
+    /** The patient web app, without a trailing slash */ get patientAppUrl() {
+        return this.config.get('PATIENT_APP_URL', {
+            infer: true
+        }).replace(/\/+$/, '');
     }
     get paystackSecretKey() {
         return this.config.get('PAYSTACK_SECRET_KEY', {
@@ -106,6 +136,11 @@ let AppConfigService = class AppConfigService {
     }
     get brevoSenderName() {
         return this.config.get('BREVO_SENDER_NAME', {
+            infer: true
+        });
+    }
+    get dailyApiKey() {
+        return this.config.get('DAILY_API_KEY', {
             infer: true
         });
     }

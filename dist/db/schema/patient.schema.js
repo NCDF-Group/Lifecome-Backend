@@ -36,13 +36,14 @@ const patients = (0, _pgcore.pgTable)('patients', {
     sex: (0, _pgcore.text)('sex'),
     city: (0, _pgcore.text)('city'),
     state: (0, _pgcore.text)('state'),
-    country: (0, _pgcore.text)('country').notNull().default('NG'),
+    country: (0, _pgcore.text)('country').notNull().default('GB'),
     address: (0, _pgcore.text)('address'),
     bloodGroup: (0, _pgcore.text)('blood_group'),
     genotype: (0, _pgcore.text)('genotype'),
     emergencyContactName: (0, _pgcore.text)('emergency_contact_name'),
     emergencyContactPhone: (0, _pgcore.text)('emergency_contact_phone'),
     emergencyContactRelationship: (0, _pgcore.text)('emergency_contact_relationship'),
+    interests: (0, _pgcore.text)('interests').array().notNull().default([]),
     /** Set when a profile photo exists (bytes in `patientAvatars`); doubles as a cache-buster. */ avatarUpdatedAt: (0, _pgcore.timestamp)('avatar_updated_at', {
         withTimezone: true
     }),

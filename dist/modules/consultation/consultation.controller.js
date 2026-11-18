@@ -11,6 +11,7 @@ Object.defineProperty(exports, "ConsultationController", {
 const _common = require("@nestjs/common");
 const _swagger = require("@nestjs/swagger");
 const _commonauthmodule = require("../../common/auth/common-auth.module");
+const _appexception = require("../../common/errors/app-exception");
 const _bookingservice = require("../booking/booking.service");
 const _consultationservice = require("./consultation.service");
 const _consultationdto = require("./dto/consultation.dto");
@@ -57,6 +58,13 @@ let ConsultationController = class ConsultationController {
         }
         return this.consultations.transition(appointmentId, body.status);
     }
+    /** A patient may receive a Daily token only after their clinician starts the call. */ async join(account, appointmentId) {
+        const appointment = await this.booking.getForPatient(account.sub, appointmentId);
+        if (appointment.status !== 'confirmed' || appointment.consultationMode === 'in_person') {
+            throw new _appexception.AppException('CONSULTATION_NOT_AVAILABLE', 'This appointment is not available for an online call.', _common.HttpStatus.CONFLICT);
+        }
+        return this.consultations.issuePatientJoinCredentials(appointmentId, account.sub);
+    }
     constructor(consultations, booking){
         this.consultations = consultations;
         this.booking = booking;
@@ -86,6 +94,17 @@ _ts_decorate([
     ]),
     _ts_metadata("design:returntype", Promise)
 ], ConsultationController.prototype, "transition", null);
+_ts_decorate([
+    (0, _common.Post)('join'),
+    _ts_param(0, (0, _commonauthmodule.CurrentPatientAccount)()),
+    _ts_param(1, (0, _common.Param)('appointmentId', _common.ParseUUIDPipe)),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        typeof PatientAccountToken === "undefined" ? Object : PatientAccountToken,
+        String
+    ]),
+    _ts_metadata("design:returntype", Promise)
+], ConsultationController.prototype, "join", null);
 ConsultationController = _ts_decorate([
     (0, _swagger.ApiTags)('consultation'),
     (0, _common.UseGuards)(_commonauthmodule.PatientAuthGuard),

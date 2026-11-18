@@ -193,6 +193,7 @@ const staffRoleEnum = (0, _pgcore.pgEnum)('staff_role', [
     'clinician'
 ]);
 const staffAccountStatusEnum = (0, _pgcore.pgEnum)('staff_account_status', [
+    'pending',
     'active',
     'suspended'
 ]);

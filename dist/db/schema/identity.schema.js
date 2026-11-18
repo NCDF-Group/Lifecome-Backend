@@ -12,6 +12,9 @@ _export(exports, {
     get otpChallenges () {
         return otpChallenges;
     },
+    get patientSessions () {
+        return patientSessions;
+    },
     get userAccounts () {
         return userAccounts;
     }
@@ -22,8 +25,7 @@ const userAccounts = (0, _pgcore.pgTable)('user_accounts', {
     id: (0, _pgcore.uuid)('id').primaryKey().defaultRandom(),
     email: (0, _pgcore.text)('email').notNull(),
     phoneNumber: (0, _pgcore.text)('phone_number'),
-    /** Basic contact names, collected at sign-up. Not the clinical identity - that's
-     * `patients.firstName`/`lastName`, collected separately once care-profile details exist. */ firstName: (0, _pgcore.text)('first_name'),
+    /** Basic contact names, collected after email verification in the patient profile. */ firstName: (0, _pgcore.text)('first_name'),
     lastName: (0, _pgcore.text)('last_name'),
     /** Set at registration now that sign-up collects a password up front (see
      * `IdentityService.register`) - no longer a later, separate step. */ passwordHash: (0, _pgcore.text)('password_hash'),
@@ -33,7 +35,7 @@ const userAccounts = (0, _pgcore.pgTable)('user_accounts', {
      * drizzle-kit to ask about. Safe to actually drop in a later, standalone migration. */ emailVerifiedAt: (0, _pgcore.timestamp)('email_verified_at', {
         withTimezone: true
     }),
-    phoneVerifiedAt: (0, _pgcore.timestamp)('phone_verified_at', {
+    /** Legacy field retained for existing accounts; the current signup flow does not verify phones. */ phoneVerifiedAt: (0, _pgcore.timestamp)('phone_verified_at', {
         withTimezone: true
     }),
     mfaEnabled: (0, _pgcore.boolean)('mfa_enabled').notNull().default(false),
@@ -55,7 +57,7 @@ const otpChallenges = (0, _pgcore.pgTable)('otp_challenges', {
         onDelete: 'cascade'
     }),
     codeHash: (0, _pgcore.text)('code_hash').notNull(),
-    purpose: (0, _pgcore.text)('purpose').notNull().default('phone_verification'),
+    purpose: (0, _pgcore.text)('purpose').notNull().default('email_verification'),
     expiresAt: (0, _pgcore.timestamp)('expires_at', {
         withTimezone: true
     }).notNull(),
@@ -67,5 +69,26 @@ const otpChallenges = (0, _pgcore.pgTable)('otp_challenges', {
         withTimezone: true
     }).notNull().defaultNow()
 });
+const patientSessions = (0, _pgcore.pgTable)('patient_sessions', {
+    id: (0, _pgcore.uuid)('id').primaryKey().defaultRandom(),
+    userAccountId: (0, _pgcore.uuid)('user_account_id').notNull().references(()=>userAccounts.id, {
+        onDelete: 'cascade'
+    }),
+    lastActivityAt: (0, _pgcore.timestamp)('last_activity_at', {
+        withTimezone: true
+    }).notNull().defaultNow(),
+    /** Absolute end of the session, however active the patient is. */ expiresAt: (0, _pgcore.timestamp)('expires_at', {
+        withTimezone: true
+    }).notNull(),
+    revokedAt: (0, _pgcore.timestamp)('revoked_at', {
+        withTimezone: true
+    }),
+    /** `logout`, `idle_timeout` or `password_reset`. */ revokedReason: (0, _pgcore.text)('revoked_reason'),
+    createdAt: (0, _pgcore.timestamp)('created_at', {
+        withTimezone: true
+    }).notNull().defaultNow()
+}, (table)=>[
+        (0, _pgcore.index)('patient_sessions_user_account_id_idx').on(table.userAccountId)
+    ]);
 
 //# sourceMappingURL=identity.schema.js.map

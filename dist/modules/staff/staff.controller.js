@@ -43,7 +43,7 @@ let StaffController = class StaffController {
         return this.staff.getById(staff.sub);
     }
     updateMe(staff, body) {
-        return this.staff.update(staff.sub, body);
+        return this.staff.updateOwnProfile(staff.sub, body);
     }
     changeMyPassword(staff, body) {
         return this.staff.changePassword(staff.sub, body);
@@ -54,8 +54,14 @@ let StaffController = class StaffController {
     removeMyAvatar(staff) {
         return this.staff.removeAvatar(staff.sub);
     }
-    create(body) {
-        return this.staff.create(body);
+    /** Master admin only - there is no other way to create a staff account. */ create(staff, body) {
+        return this.staff.create(staff.sub, body);
+    }
+    /** Creates a pending staff account, a two-minute password-setup link, and a one-time temporary password. */ createInvitation(staff, body) {
+        return this.staff.createInvitation(staff.sub, body);
+    }
+    /** Rotates an expired or unused invitation and creates a fresh temporary password. */ reissueInvitation(staff, id) {
+        return this.staff.reissueInvitation(staff.sub, id);
     }
     list(query) {
         return this.staff.list(query);
@@ -70,8 +76,8 @@ let StaffController = class StaffController {
     get(id) {
         return this.staff.getById(id);
     }
-    update(id, body) {
-        return this.staff.update(id, body);
+    /** Master admin only: assigns roles, suspends or reactivates. The master's own account is protected. */ update(staff, id, body) {
+        return this.staff.update(staff.sub, id, body);
     }
     constructor(staff){
         this.staff = staff;
@@ -137,13 +143,39 @@ _ts_decorate([
 _ts_decorate([
     (0, _commonauthmodule.Roles)('platform_administrator'),
     (0, _common.Post)(),
-    _ts_param(0, (0, _common.Body)()),
+    _ts_param(0, (0, _commonauthmodule.CurrentStaff)()),
+    _ts_param(1, (0, _common.Body)()),
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
+        typeof StaffTokenPayload === "undefined" ? Object : StaffTokenPayload,
         typeof _staffdto.CreateStaffDto === "undefined" ? Object : _staffdto.CreateStaffDto
     ]),
     _ts_metadata("design:returntype", typeof Promise === "undefined" ? Object : Promise)
 ], StaffController.prototype, "create", null);
+_ts_decorate([
+    (0, _commonauthmodule.Roles)('platform_administrator'),
+    (0, _common.Post)('invitations'),
+    _ts_param(0, (0, _commonauthmodule.CurrentStaff)()),
+    _ts_param(1, (0, _common.Body)()),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        typeof StaffTokenPayload === "undefined" ? Object : StaffTokenPayload,
+        typeof _staffdto.CreateStaffInvitationDto === "undefined" ? Object : _staffdto.CreateStaffInvitationDto
+    ]),
+    _ts_metadata("design:returntype", void 0)
+], StaffController.prototype, "createInvitation", null);
+_ts_decorate([
+    (0, _commonauthmodule.Roles)('platform_administrator'),
+    (0, _common.Post)('invitations/:id/reissue'),
+    _ts_param(0, (0, _commonauthmodule.CurrentStaff)()),
+    _ts_param(1, (0, _common.Param)('id', _common.ParseUUIDPipe)),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        typeof StaffTokenPayload === "undefined" ? Object : StaffTokenPayload,
+        String
+    ]),
+    _ts_metadata("design:returntype", void 0)
+], StaffController.prototype, "reissueInvitation", null);
 _ts_decorate([
     (0, _common.Get)(),
     _ts_param(0, (0, _common.Query)()),
@@ -175,10 +207,12 @@ _ts_decorate([
 _ts_decorate([
     (0, _commonauthmodule.Roles)('platform_administrator'),
     (0, _common.Patch)(':id'),
-    _ts_param(0, (0, _common.Param)('id', _common.ParseUUIDPipe)),
-    _ts_param(1, (0, _common.Body)()),
+    _ts_param(0, (0, _commonauthmodule.CurrentStaff)()),
+    _ts_param(1, (0, _common.Param)('id', _common.ParseUUIDPipe)),
+    _ts_param(2, (0, _common.Body)()),
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
+        typeof StaffTokenPayload === "undefined" ? Object : StaffTokenPayload,
         String,
         typeof _staffdto.UpdateStaffDto === "undefined" ? Object : _staffdto.UpdateStaffDto
     ]),

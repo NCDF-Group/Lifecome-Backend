@@ -93,6 +93,9 @@ const prescriptions = (0, _pgcore.pgTable)('prescriptions', {
     prescribedByProviderId: (0, _pgcore.uuid)('prescribed_by_provider_id').notNull().references(()=>_providerschema.providers.id),
     medicationName: (0, _pgcore.text)('medication_name').notNull(),
     instructions: (0, _pgcore.text)('instructions').notNull(),
+    /** Shown to the patient and quoted to the pharmacy, e.g. LC-RX-7K2M9Q */ reference: (0, _pgcore.text)('reference').unique(),
+    /** 'issued' | 'sent_to_pharmacy' | 'dispensed' | 'cancelled' */ status: (0, _pgcore.text)('status').notNull().default('issued'),
+    /** The pharmacy the prescription was sent to, once chosen */ pharmacy: (0, _pgcore.text)('pharmacy'),
     createdAt: (0, _pgcore.timestamp)('created_at', {
         withTimezone: true
     }).notNull().defaultNow()
@@ -105,6 +108,10 @@ const referrals = (0, _pgcore.pgTable)('referrals', {
     referredByProviderId: (0, _pgcore.uuid)('referred_by_provider_id').notNull().references(()=>_providerschema.providers.id),
     reason: (0, _pgcore.text)('reason').notNull(),
     referredToDescription: (0, _pgcore.text)('referred_to_description').notNull(),
+    /** Shown to the patient and quoted to the receiving provider, e.g. LC-REF-7K2M9Q */ reference: (0, _pgcore.text)('reference').unique(),
+    /** 'sent' | 'accepted' | 'appointment_arranged' | 'completed' | 'declined' */ status: (0, _pgcore.text)('status').notNull().default('sent'),
+    specialty: (0, _pgcore.text)('specialty'),
+    /** What the patient should expect or do next */ nextStep: (0, _pgcore.text)('next_step'),
     createdAt: (0, _pgcore.timestamp)('created_at', {
         withTimezone: true
     }).notNull().defaultNow()

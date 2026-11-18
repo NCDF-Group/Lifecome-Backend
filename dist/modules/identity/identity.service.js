@@ -15,13 +15,12 @@ const _drizzleorm = require("drizzle-orm");
 const _nestjspino = require("nestjs-pino");
 const _client = require("../../db/client");
 const _schema = require("../../db/schema");
+const _patientsessionservice = require("../../common/auth/patient-session.service");
 const _configuration = require("../../common/config/configuration");
 const _appexception = require("../../common/errors/app-exception");
 const _emailservice = require("../../common/email/email.service");
-const _smsservice = require("../../common/sms/sms.service");
 const _password = require("../../common/security/password");
 const _templates = require("../../common/email/templates");
-const _templates1 = require("../../common/sms/templates");
 function _ts_decorate(decorators, target, key, desc) {
     var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
     if (typeof Reflect === "object" && typeof Reflect.decorate === "function") {
@@ -47,7 +46,6 @@ function _ts_param(paramIndex, decorator) {
 }
 const OTP_TTL_MINUTES = 5;
 const MAX_ATTEMPTS = 5;
-const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // matches IdentityModule's JwtModule signOptions.expiresIn
 function toSummary(account) {
     const summary = {
         ...account
@@ -64,42 +62,41 @@ function toSummary(account) {
     };
 }
 let IdentityService = class IdentityService {
-    /** Idempotent: registering an already-known email returns the existing account as-is (no OTP
-   * resend, no overwrite of its name/password — use `otp/request` to resend). Otherwise creates
-   * the account with its password already hashed and sends the first OTP by SMS. */ async register(firstName, lastName, email, phoneNumber, password) {
+    /** Idempotent registration. Existing accounts are returned unchanged; use otp/request to resend
+   * verification. Name and phone are stored when the client sends them (the mobile app does). */ async register(email, password, profile = {}) {
         const [existing] = await this.db.select().from(_schema.userAccounts).where((0, _drizzleorm.eq)(_schema.userAccounts.email, email));
         if (existing) {
-            return toSummary(existing);
+            return {
+                ...toSummary(existing),
+                verificationEmailSent: false
+            };
         }
         const passwordHash = await (0, _password.hashPassword)(password);
         const [created] = await this.db.insert(_schema.userAccounts).values({
             email,
-            phoneNumber,
-            firstName,
-            lastName,
             passwordHash,
+            ...profile,
             status: 'pending_verification'
         }).returning();
-        await this.requestOtp(created.id);
-        return toSummary(created);
+        const verification = await this.requestOtp(created.id);
+        return {
+            ...toSummary(created),
+            verificationEmailSent: verification.emailSent
+        };
     }
     async requestOtp(userAccountId) {
         const [account] = await this.db.select().from(_schema.userAccounts).where((0, _drizzleorm.eq)(_schema.userAccounts.id, userAccountId));
         if (!account) throw new _appexception.NotFoundAppException('User account');
-        if (!account.phoneNumber) {
-            throw new _appexception.AppException('PHONE_NUMBER_MISSING', 'This account has no mobile number on file.', _common.HttpStatus.BAD_REQUEST);
-        }
         return this.createChallenge(account, {
-            purpose: 'phone_verification'
+            purpose: 'email_verification'
         });
     }
-    /** Verifies the sign-up OTP and, since the password was already set at registration, signs the
-   * patient straight in — there's no separate "create password" step after this one. */ async verifyOtp(userAccountId, code) {
-        const challenge = await this.consumeChallenge(userAccountId, 'phone_verification', code);
+    /** Verifies the sign-up email OTP and signs the patient straight in. */ async verifyOtp(userAccountId, code) {
+        const challenge = await this.consumeChallenge(userAccountId, 'email_verification', code);
         if (!challenge) throw new _appexception.AppException('OTP_NOT_FOUND', 'Request a new code and try again.');
         const [account] = await this.db.update(_schema.userAccounts).set({
             status: 'active',
-            phoneVerifiedAt: new Date(),
+            emailVerifiedAt: new Date(),
             updatedAt: new Date()
         }).where((0, _drizzleorm.eq)(_schema.userAccounts.id, userAccountId)).returning();
         return this.issueSession(account);
@@ -110,9 +107,12 @@ let IdentityService = class IdentityService {
             expiresAt: new Date(Date.now() + OTP_TTL_MINUTES * 60_000)
         };
         if (!account) return genericResponse;
-        return this.createChallenge(account, {
+        const challenge = await this.createChallenge(account, {
             purpose: 'password_reset'
         });
+        return {
+            expiresAt: challenge.expiresAt
+        };
     }
     /** Checks a reset code without consuming it, so the mobile app can move the user to the "new
    * password" screen and still send the same code back with it (see `confirmPasswordReset`). */ async verifyPasswordResetCode(email, code) {
@@ -135,6 +135,8 @@ let IdentityService = class IdentityService {
             passwordHash,
             updatedAt: new Date()
         }).where((0, _drizzleorm.eq)(_schema.userAccounts.id, account.id));
+        // Whoever knew the old password must not stay signed in with it.
+        await this.sessions.endAllForAccount(account.id, 'password_reset');
     }
     async login(email, password) {
         const [account] = await this.db.select().from(_schema.userAccounts).where((0, _drizzleorm.eq)(_schema.userAccounts.email, email));
@@ -145,22 +147,31 @@ let IdentityService = class IdentityService {
         if (!valid) {
             throw new _appexception.AppException('INVALID_CREDENTIALS', 'Email or password is incorrect.', _common.HttpStatus.UNAUTHORIZED);
         }
+        if (account.status === 'pending_verification') {
+            throw new _appexception.AppException('EMAIL_NOT_VERIFIED', 'Verify the code sent to your email before signing in.', _common.HttpStatus.FORBIDDEN);
+        }
+        if (account.status !== 'active') {
+            throw new _appexception.AppException('ACCOUNT_NOT_ACTIVE', 'This account is not available for sign-in.', _common.HttpStatus.FORBIDDEN);
+        }
         return this.issueSession(account);
     }
     async issueSession(account) {
+        const session = await this.sessions.start(account.id);
         const accessToken = await this.jwt.signAsync({
             sub: account.id,
-            email: account.email
+            email: account.email,
+            sid: session.sessionId
         });
         return {
             accessToken,
-            expiresIn: TOKEN_TTL_SECONDS,
+            expiresIn: this.config.patientSessionMaxSeconds,
+            idleTimeoutSeconds: session.idleTimeoutSeconds,
+            idleExpiresAt: session.idleExpiresAt,
+            expiresAt: session.expiresAt,
             account: toSummary(account)
         };
     }
-    /** Creates a fresh OTP for `purpose` and sends it over the channel that purpose uses: SMS for
-   * sign-up (`phone_verification`), email for `password_reset` — forgot-password hasn't moved off
-   * email. One method so both never drift apart in TTL/attempt behaviour. */ async createChallenge(account, options) {
+    /** Creates a fresh OTP and sends it to the account email. */ async createChallenge(account, options) {
         const code = String((0, _nodecrypto.randomInt)(0, 1_000_000)).padStart(6, '0');
         const codeHash = this.hashCode(code);
         const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60_000);
@@ -170,44 +181,31 @@ let IdentityService = class IdentityService {
             purpose: options.purpose,
             expiresAt
         });
-        // Both services no-op (and just log) when unconfigured — see SmsService/EmailService's own
-        // doc comments for why a failed/unconfigured send never blocks this request.
-        if (options.purpose === 'phone_verification') {
-            await this.sms.send({
-                to: account.phoneNumber,
-                body: (0, _templates1.otpSmsText)({
-                    code,
-                    expiresInMinutes: OTP_TTL_MINUTES
-                })
-            });
-        } else {
-            await this.email.send({
-                to: account.email,
-                subject: 'Reset your password - LifeCome Live',
-                html: (0, _templates.otpEmailHtml)({
-                    code,
-                    expiresInMinutes: OTP_TTL_MINUTES,
-                    heading: 'Reset your password',
-                    intro: 'Use the code below to reset your LifeCome Live password.'
-                })
-            });
-        }
-        // Never log a live OTP in production; in development this is how you retrieve it without a
-        // real phone/inbox attached (see SmsService/EmailService for the equivalent behind their own
-        // provider config).
+        const isEmailVerification = options.purpose === 'email_verification';
+        const emailSent = await this.email.send({
+            to: account.email,
+            subject: isEmailVerification ? 'Verify your email - LifeCome Live' : 'Reset your password - LifeCome Live',
+            html: (0, _templates.otpEmailHtml)({
+                code,
+                expiresInMinutes: OTP_TTL_MINUTES,
+                heading: isEmailVerification ? 'Verify your email address' : 'Reset your password',
+                intro: isEmailVerification ? 'Use the code below to verify your email address and activate your account.' : 'Use the code below to reset your password.'
+            })
+        });
         if (!this.config.isProduction) {
             this.logger.debug({
                 userAccountId: account.id,
                 purpose: options.purpose,
                 code
-            }, 'OTP generated (development only — logged regardless of delivery)');
+            }, 'OTP generated (development only - logged regardless of delivery)');
         }
         return {
-            expiresAt
+            expiresAt,
+            emailSent
         };
     }
     /** The latest unconsumed challenge for `purpose`, scoped by purpose so a pending
-   * phone-verification code and a pending password-reset code can never be swapped for one
+   * email-verification code and a pending password-reset code can never be swapped for one
    * another even while both exist for the same account. */ async findChallenge(userAccountId, purpose) {
         const [challenge] = await this.db.select().from(_schema.otpChallenges).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.otpChallenges.userAccountId, userAccountId), (0, _drizzleorm.eq)(_schema.otpChallenges.purpose, purpose), (0, _drizzleorm.isNull)(_schema.otpChallenges.consumedAt))).orderBy((0, _drizzleorm.desc)(_schema.otpChallenges.createdAt)).limit(1);
         return challenge;
@@ -243,12 +241,12 @@ let IdentityService = class IdentityService {
     hashCode(code) {
         return (0, _nodecrypto.createHash)('sha256').update(`${code}:${this.config.sessionJwtSecret}`).digest('hex');
     }
-    constructor(db, config, email, sms, jwt, logger){
+    constructor(db, config, email, jwt, sessions, logger){
         this.db = db;
         this.config = config;
         this.email = email;
-        this.sms = sms;
         this.jwt = jwt;
+        this.sessions = sessions;
         this.logger = logger;
     }
 };
@@ -261,8 +259,8 @@ IdentityService = _ts_decorate([
         typeof Database === "undefined" ? Object : Database,
         typeof _configuration.AppConfigService === "undefined" ? Object : _configuration.AppConfigService,
         typeof _emailservice.EmailService === "undefined" ? Object : _emailservice.EmailService,
-        typeof _smsservice.SmsService === "undefined" ? Object : _smsservice.SmsService,
         typeof _jwt.JwtService === "undefined" ? Object : _jwt.JwtService,
+        typeof _patientsessionservice.PatientSessionService === "undefined" ? Object : _patientsessionservice.PatientSessionService,
         typeof _nestjspino.PinoLogger === "undefined" ? Object : _nestjspino.PinoLogger
     ])
 ], IdentityService);

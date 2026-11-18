@@ -54,13 +54,13 @@ _export(exports, {
 });
 const _zoddto = require("../../../common/validation/zod-dto");
 const _zod = require("zod");
+const _ukphone = require("../../../common/validation/uk-phone");
 const RegisterSchema = _zod.z.object({
-    firstName: _zod.z.string().min(1).max(100),
-    lastName: _zod.z.string().min(1).max(100),
     email: _zod.z.email(),
-    /** E.164-ish; loosely validated here. This is what the sign-up OTP is sent to. */ phoneNumber: _zod.z.string().min(8).max(20).regex(/^\+?[0-9]+$/, 'Phone number must contain only digits and an optional leading +'),
-    /** Set immediately at registration — sign-up no longer has a separate "create password" step
-   * after verification (see `IdentityService.register`). */ password: _zod.z.string().min(8).max(200)
+    firstName: _zod.z.string().min(1).max(100).optional(),
+    lastName: _zod.z.string().min(1).max(100).optional(),
+    /** A UK mobile number, stored as +447XXXXXXXXX. A patient contact number; verification uses email. */ phoneNumber: _ukphone.UkMobileSchema.optional(),
+    password: _zod.z.string().min(8).max(200)
 });
 let RegisterDto = class RegisterDto extends (0, _zoddto.createZodDto)(RegisterSchema) {
 };

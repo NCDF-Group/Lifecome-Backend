@@ -37,10 +37,44 @@ const _zod = require("zod");
     return Object.fromEntries(Object.entries(properties).map(([key, propertySchema])=>[
             key,
             {
-                ...propertySchema,
+                ...withTopLevelType(propertySchema),
                 required: required.has(key)
             }
         ]));
+}
+/**
+ * `@nestjs/swagger` reads a property's top-level `type` and, when there is none, assumes the
+ * property is a reference to another class and throws "A circular dependency has been detected"
+ * — which aborts app start-up. Zod unions (`z.string().nullable().or(z.literal(''))`) convert to a
+ * bare `anyOf` with no `type`, so lift the first typed branch's keywords up to the top level and
+ * drop the combinator. The runtime validation still uses the real Zod schema; this only shapes
+ * the generated documentation.
+ */ function withTopLevelType(property) {
+    if (property.type !== undefined) return property;
+    for (const combinator of [
+        'anyOf',
+        'oneOf',
+        'allOf'
+    ]){
+        const branches = property[combinator];
+        if (!Array.isArray(branches)) continue;
+        const typed = branches.find((branch)=>typeof branch === 'object' && branch !== null && 'type' in branch);
+        if (!typed) continue;
+        const { [combinator]: _dropped, ...rest } = property;
+        const nullable = branches.some((branch)=>branch.nullable === true);
+        return {
+            ...rest,
+            ...typed,
+            ...nullable ? {
+                nullable: true
+            } : {}
+        };
+    }
+    // No typed branch (e.g. a bare `z.unknown()`): document it as a free-form object.
+    return {
+        ...property,
+        type: 'object'
+    };
 }
 function createZodDto(schema) {
     let AugmentedZodDto = class AugmentedZodDto {

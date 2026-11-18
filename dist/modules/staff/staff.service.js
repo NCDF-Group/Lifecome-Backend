@@ -8,8 +8,10 @@ Object.defineProperty(exports, "StaffService", {
         return StaffService;
     }
 });
+const _nodecrypto = require("node:crypto");
 const _common = require("@nestjs/common");
 const _drizzleorm = require("drizzle-orm");
+const _configuration = require("../../common/config/configuration");
 const _paginationdto = require("../../common/dto/pagination.dto");
 const _emailservice = require("../../common/email/email.service");
 const _templates = require("../../common/email/templates");
@@ -42,6 +44,10 @@ function _ts_param(paramIndex, decorator) {
         decorator(target, key, paramIndex);
     };
 }
+const STAFF_INVITATION_TTL_MS = 2 * 60 * 1000;
+function hashToken(token) {
+    return (0, _nodecrypto.createHash)('sha256').update(token).digest('hex');
+}
 function toSummary(account) {
     const summary = {
         ...account
@@ -61,7 +67,199 @@ let StaffService = class StaffService {
         if (!provider) throw new _appexception.NotFoundAppException('Provider');
         return providerId;
     }
-    async create(input) {
+    /**
+   * Staff accounts are never self-created: only the master admin creates them and assigns roles.
+   * Checked against the database, not the token, so it holds even for a token minted before a change.
+   */ async assertMaster(actorId) {
+        const [actor] = await this.db.select({
+            isMaster: _schema.staffAccounts.isMaster,
+            status: _schema.staffAccounts.status
+        }).from(_schema.staffAccounts).where((0, _drizzleorm.eq)(_schema.staffAccounts.id, actorId));
+        if (!actor?.isMaster || actor.status !== 'active') {
+            throw new _appexception.AppException('MASTER_ADMIN_REQUIRED', 'Only the master admin can create staff accounts or change roles.', _common.HttpStatus.FORBIDDEN);
+        }
+    }
+    /**
+   * Creates a pending staff account and a two-minute, one-time password-setup link. The temporary
+   * password is returned only in this response for the master admin to share out of band; it is
+   * never emailed or stored in plaintext. A staff member cannot sign in until the link is accepted.
+   */ async createInvitation(actorId, input) {
+        await this.assertMaster(actorId);
+        const email = input.email.trim().toLowerCase();
+        const providerId = await this.resolveProviderId(input.role, input.providerId);
+        const [existing] = await this.db.select({
+            id: _schema.staffAccounts.id
+        }).from(_schema.staffAccounts).where((0, _drizzleorm.eq)(_schema.staffAccounts.email, email));
+        if (existing) {
+            throw new _appexception.AppException('STAFF_EMAIL_TAKEN', 'A staff account with this email already exists.', _common.HttpStatus.CONFLICT);
+        }
+        const token = (0, _nodecrypto.randomBytes)(32).toString('base64url');
+        const temporaryPassword = input.temporaryPassword ?? (0, _nodecrypto.randomBytes)(18).toString('base64url');
+        const passwordHash = await (0, _password.hashPassword)(temporaryPassword);
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + STAFF_INVITATION_TTL_MS);
+        const [created, invitation] = await this.db.transaction(async (tx)=>{
+            const [account] = await tx.insert(_schema.staffAccounts).values({
+                email,
+                passwordHash,
+                fullName: input.fullName,
+                role: input.role,
+                providerId,
+                status: 'pending'
+            }).returning();
+            const [invite] = await tx.insert(_schema.staffInvitations).values({
+                staffAccountId: account.id,
+                tokenHash: hashToken(token),
+                createdBy: actorId,
+                expiresAt
+            }).returning();
+            return [
+                account,
+                invite
+            ];
+        });
+        const inviteUrl = `${this.config.staffInviteBaseUrl}/${token}`;
+        const emailSent = await this.sendInvitationEmail(created, inviteUrl);
+        return {
+            inviteId: invitation.id,
+            staff: toSummary(created),
+            inviteUrl,
+            expiresAt,
+            temporaryPassword,
+            emailSent
+        };
+    }
+    /** Creates a fresh token and temporary password for a pending account whose previous link expired. */ async reissueInvitation(actorId, inviteId) {
+        await this.assertMaster(actorId);
+        const [previous] = await this.db.select().from(_schema.staffInvitations).where((0, _drizzleorm.eq)(_schema.staffInvitations.id, inviteId));
+        if (!previous) throw new _appexception.NotFoundAppException('Staff invitation');
+        const [account] = await this.db.select().from(_schema.staffAccounts).where((0, _drizzleorm.eq)(_schema.staffAccounts.id, previous.staffAccountId));
+        if (!account) throw new _appexception.NotFoundAppException('Staff account');
+        if (account.status !== 'pending' || previous.acceptedAt) {
+            throw new _appexception.AppException('STAFF_INVITE_ALREADY_USED', 'This staff invitation is no longer pending.', _common.HttpStatus.CONFLICT);
+        }
+        const token = (0, _nodecrypto.randomBytes)(32).toString('base64url');
+        const temporaryPassword = (0, _nodecrypto.randomBytes)(18).toString('base64url');
+        const passwordHash = await (0, _password.hashPassword)(temporaryPassword);
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + STAFF_INVITATION_TTL_MS);
+        const invitation = await this.db.transaction(async (tx)=>{
+            await tx.update(_schema.staffInvitations).set({
+                revokedAt: now
+            }).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.staffInvitations.staffAccountId, account.id), (0, _drizzleorm.isNull)(_schema.staffInvitations.acceptedAt), (0, _drizzleorm.isNull)(_schema.staffInvitations.revokedAt)));
+            await tx.update(_schema.staffAccounts).set({
+                passwordHash,
+                updatedAt: now
+            }).where((0, _drizzleorm.eq)(_schema.staffAccounts.id, account.id));
+            const [created] = await tx.insert(_schema.staffInvitations).values({
+                staffAccountId: account.id,
+                tokenHash: hashToken(token),
+                createdBy: actorId,
+                expiresAt
+            }).returning();
+            return created;
+        });
+        const inviteUrl = `${this.config.staffInviteBaseUrl}/${token}`;
+        const emailSent = await this.sendInvitationEmail(account, inviteUrl);
+        return {
+            inviteId: invitation.id,
+            staff: toSummary({
+                ...account,
+                passwordHash
+            }),
+            inviteUrl,
+            expiresAt,
+            temporaryPassword,
+            emailSent
+        };
+    }
+    async sendInvitationEmail(account, inviteUrl) {
+        return this.email.send({
+            to: account.email,
+            subject: 'Set up your LifeCome Live staff account',
+            html: (0, _templates.renderEmailLayout)({
+                heading: 'Finish setting up your staff account',
+                bodyHtml: `
+          <p style="margin:0 0 16px 0;">Hi ${(0, _templates.escapeHtml)(account.fullName)},</p>
+          <p style="margin:0 0 16px 0;">You were invited to LifeCome Live as <strong>${(0, _templates.escapeHtml)(account.role)}</strong>.</p>
+          <p style="margin:0 0 16px 0;">Use the link below within 2 minutes to create your password. Your temporary password is not included in this email.</p>
+          <p style="margin:0 0 16px 0;"><a href="${(0, _templates.escapeHtml)(inviteUrl)}">Set your password</a></p>
+          <p style="margin:0;">After setting your password, sign in with this email address and the password you created.</p>
+        `
+            })
+        });
+    }
+    async previewInvitation(token) {
+        const tokenHash = hashToken(token);
+        const [row] = await this.db.select({
+            id: _schema.staffInvitations.id,
+            email: _schema.staffAccounts.email,
+            fullName: _schema.staffAccounts.fullName,
+            role: _schema.staffAccounts.role,
+            status: _schema.staffAccounts.status,
+            expiresAt: _schema.staffInvitations.expiresAt,
+            acceptedAt: _schema.staffInvitations.acceptedAt,
+            revokedAt: _schema.staffInvitations.revokedAt
+        }).from(_schema.staffInvitations).innerJoin(_schema.staffAccounts, (0, _drizzleorm.eq)(_schema.staffInvitations.staffAccountId, _schema.staffAccounts.id)).where((0, _drizzleorm.eq)(_schema.staffInvitations.tokenHash, tokenHash));
+        if (!row) return {
+            ok: false,
+            reason: 'invalid'
+        };
+        if (row.acceptedAt || row.status === 'active') return {
+            ok: false,
+            reason: 'accepted'
+        };
+        if (row.status !== 'pending') return {
+            ok: false,
+            reason: 'revoked'
+        };
+        if (row.revokedAt) return {
+            ok: false,
+            reason: 'revoked'
+        };
+        if (row.expiresAt.getTime() <= Date.now()) return {
+            ok: false,
+            reason: 'expired'
+        };
+        return {
+            ok: true,
+            id: row.id,
+            email: row.email,
+            fullName: row.fullName,
+            role: row.role,
+            expiresAt: row.expiresAt
+        };
+    }
+    /** Atomically consumes a live link, sets the staff member's chosen password, and activates the account. */ async acceptInvitation(token, input) {
+        const preview = await this.previewInvitation(token);
+        if (!preview.ok) {
+            const message = preview.reason === 'expired' ? 'This invitation link has expired.' : 'This invitation link is no longer valid.';
+            throw new _appexception.AppException('STAFF_INVITE_INVALID', message, _common.HttpStatus.GONE);
+        }
+        const passwordHash = await (0, _password.hashPassword)(input.newPassword);
+        const now = new Date();
+        return this.db.transaction(async (tx)=>{
+            const [claimed] = await tx.update(_schema.staffInvitations).set({
+                acceptedAt: now
+            }).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.staffInvitations.id, preview.id), (0, _drizzleorm.isNull)(_schema.staffInvitations.acceptedAt), (0, _drizzleorm.isNull)(_schema.staffInvitations.revokedAt), (0, _drizzleorm.gt)(_schema.staffInvitations.expiresAt, now))).returning({
+                staffAccountId: _schema.staffInvitations.staffAccountId
+            });
+            if (!claimed) {
+                throw new _appexception.AppException('STAFF_INVITE_INVALID', 'This invitation link is no longer valid.', _common.HttpStatus.GONE);
+            }
+            const [updated] = await tx.update(_schema.staffAccounts).set({
+                passwordHash,
+                status: 'active',
+                updatedAt: now
+            }).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.staffAccounts.id, claimed.staffAccountId), (0, _drizzleorm.eq)(_schema.staffAccounts.status, 'pending'))).returning();
+            if (!updated) {
+                throw new _appexception.AppException('STAFF_INVITE_INVALID', 'This invitation link is no longer valid.', _common.HttpStatus.GONE);
+            }
+            return toSummary(updated);
+        });
+    }
+    async create(actorId, input) {
+        await this.assertMaster(actorId);
         const providerId = await this.resolveProviderId(input.role, input.providerId);
         const [existing] = await this.db.select().from(_schema.staffAccounts).where((0, _drizzleorm.eq)(_schema.staffAccounts.email, input.email));
         if (existing) {
@@ -107,8 +305,22 @@ let StaffService = class StaffService {
         if (!account) throw new _appexception.NotFoundAppException('Staff account');
         return toSummary(account);
     }
-    async update(id, input) {
+    async update(actorId, id, input) {
+        await this.assertMaster(actorId);
         const current = await this.getById(id); // 404s early if missing
+        // The master can't be demoted or suspended from the console - that would leave nobody able to
+        // manage staff. Their own name and photo stay editable through `/admin/staff/me`.
+        if (current.isMaster) {
+            throw new _appexception.AppException('MASTER_ADMIN_PROTECTED', "The master admin's role and status can't be changed from the console.", _common.HttpStatus.CONFLICT);
+        }
+        if (input.status === 'active' && current.status !== 'active') {
+            const [openInvitation] = await this.db.select({
+                id: _schema.staffInvitations.id
+            }).from(_schema.staffInvitations).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.staffInvitations.staffAccountId, id), (0, _drizzleorm.isNull)(_schema.staffInvitations.acceptedAt), (0, _drizzleorm.isNull)(_schema.staffInvitations.revokedAt)));
+            if (current.status === 'pending' || openInvitation) {
+                throw new _appexception.AppException('STAFF_INVITE_SETUP_REQUIRED', 'This staff member must finish password setup through the invitation link before activation.', _common.HttpStatus.CONFLICT);
+            }
+        }
         const patch = {
             ...input
         };
@@ -120,6 +332,14 @@ let StaffService = class StaffService {
             ...patch,
             updatedAt: new Date()
         }).where((0, _drizzleorm.eq)(_schema.staffAccounts.id, id)).returning();
+        return toSummary(updated);
+    }
+    /** Self-service: anyone may change their own name. Role and status are the master admin's to set. */ async updateOwnProfile(id, input) {
+        const [updated] = await this.db.update(_schema.staffAccounts).set({
+            fullName: input.fullName,
+            updatedAt: new Date()
+        }).where((0, _drizzleorm.eq)(_schema.staffAccounts.id, id)).returning();
+        if (!updated) throw new _appexception.NotFoundAppException('Staff account');
         return toSummary(updated);
     }
     /** Self-service password change: the current password is required, so a stolen-but-unexpired
@@ -189,17 +409,22 @@ let StaffService = class StaffService {
     }
     /** Used by `AuthService.login` only — never returns the password hash outward. */ async verifyCredentials(email, password) {
         const [account] = await this.db.select().from(_schema.staffAccounts).where((0, _drizzleorm.eq)(_schema.staffAccounts.email, email));
-        if (!account || account.status !== 'active') return null;
+        if (!account) return null;
         const valid = await (0, _password.verifyPassword)(password, account.passwordHash);
         if (!valid) return null;
+        if (account.status === 'pending') {
+            throw new _appexception.AppException('STAFF_PASSWORD_SETUP_REQUIRED', 'Use your invitation link to set a new password before signing in.', _common.HttpStatus.FORBIDDEN);
+        }
+        if (account.status !== 'active') return null;
         const [updated] = await this.db.update(_schema.staffAccounts).set({
             lastLoginAt: new Date()
         }).where((0, _drizzleorm.eq)(_schema.staffAccounts.id, account.id)).returning();
         return toSummary(updated);
     }
-    constructor(db, email){
+    constructor(db, email, config){
         this.db = db;
         this.email = email;
+        this.config = config;
     }
 };
 StaffService = _ts_decorate([
@@ -208,7 +433,8 @@ StaffService = _ts_decorate([
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
         typeof Database === "undefined" ? Object : Database,
-        typeof _emailservice.EmailService === "undefined" ? Object : _emailservice.EmailService
+        typeof _emailservice.EmailService === "undefined" ? Object : _emailservice.EmailService,
+        typeof _configuration.AppConfigService === "undefined" ? Object : _configuration.AppConfigService
     ])
 ], StaffService);
 

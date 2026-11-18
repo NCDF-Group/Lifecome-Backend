@@ -189,6 +189,62 @@ export class StaffService {
     };
   }
 
+  /** Master-admin view of invitation history for the operations console. */
+  async listInvitations() {
+    const rows = await this.db
+      .select({
+        id: staffInvitations.id,
+        staffAccountId: staffAccounts.id,
+        email: staffAccounts.email,
+        fullName: staffAccounts.fullName,
+        role: staffAccounts.role,
+        accountStatus: staffAccounts.status,
+        createdAt: staffInvitations.createdAt,
+        expiresAt: staffInvitations.expiresAt,
+        acceptedAt: staffInvitations.acceptedAt,
+        revokedAt: staffInvitations.revokedAt,
+      })
+      .from(staffInvitations)
+      .innerJoin(staffAccounts, eq(staffInvitations.staffAccountId, staffAccounts.id))
+      .orderBy(desc(staffInvitations.createdAt))
+      .limit(100);
+
+    return rows.map((row) => ({
+      ...row,
+      status: row.acceptedAt || row.accountStatus === 'active'
+        ? 'accepted'
+        : row.revokedAt
+          ? 'revoked'
+          : row.expiresAt.getTime() <= Date.now()
+            ? 'expired'
+            : 'pending',
+    }));
+  }
+
+  /** Revoke an unused onboarding link while retaining its pending account for an audit-friendly reissue. */
+  async revokeInvitation(actorId: string, inviteId: string): Promise<void> {
+    await this.assertMaster(actorId);
+    const [row] = await this.db
+      .select({
+        id: staffInvitations.id,
+        accountStatus: staffAccounts.status,
+        acceptedAt: staffInvitations.acceptedAt,
+        revokedAt: staffInvitations.revokedAt,
+      })
+      .from(staffInvitations)
+      .innerJoin(staffAccounts, eq(staffInvitations.staffAccountId, staffAccounts.id))
+      .where(eq(staffInvitations.id, inviteId));
+    if (!row) throw new NotFoundAppException('Staff invitation');
+    if (row.acceptedAt || row.accountStatus !== 'pending') {
+      throw new AppException('STAFF_INVITE_ALREADY_USED', 'This invitation can no longer be revoked.', HttpStatus.CONFLICT);
+    }
+    if (row.revokedAt) return;
+    await this.db
+      .update(staffInvitations)
+      .set({ revokedAt: new Date() })
+      .where(eq(staffInvitations.id, inviteId));
+  }
+
   private async sendInvitationEmail(account: StaffAccount, inviteUrl: string): Promise<boolean> {
     return this.email.send({
       to: account.email,
@@ -224,6 +280,7 @@ export class StaffService {
       .where(eq(staffInvitations.tokenHash, tokenHash));
     if (!row) return { ok: false, reason: 'invalid' };
     if (row.acceptedAt || row.status === 'active') return { ok: false, reason: 'accepted' };
+    if (row.status !== 'pending') return { ok: false, reason: 'revoked' };
     if (row.revokedAt) return { ok: false, reason: 'revoked' };
     if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: 'expired' };
     return { ok: true, id: row.id, email: row.email, fullName: row.fullName, role: row.role, expiresAt: row.expiresAt };
@@ -335,6 +392,25 @@ export class StaffService {
         "The master admin's role and status can't be changed from the console.",
         HttpStatus.CONFLICT,
       );
+    }
+    if (input.status === 'active' && current.status !== 'active') {
+      const [openInvitation] = await this.db
+        .select({ id: staffInvitations.id })
+        .from(staffInvitations)
+        .where(
+          and(
+            eq(staffInvitations.staffAccountId, id),
+            isNull(staffInvitations.acceptedAt),
+            isNull(staffInvitations.revokedAt),
+          ),
+        );
+      if (current.status === 'pending' || openInvitation) {
+        throw new AppException(
+          'STAFF_INVITE_SETUP_REQUIRED',
+          'This staff member must finish password setup through the invitation link before activation.',
+          HttpStatus.CONFLICT,
+        );
+      }
     }
     const patch: Partial<StaffAccount> = { ...input };
     if (input.role !== undefined || input.providerId !== undefined) {

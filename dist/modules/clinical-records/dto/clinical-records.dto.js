@@ -57,6 +57,12 @@ _export(exports, {
     get CreateReferralSchema () {
         return CreateReferralSchema;
     },
+    get PRESCRIPTION_STATUSES () {
+        return PRESCRIPTION_STATUSES;
+    },
+    get REFERRAL_STATUSES () {
+        return REFERRAL_STATUSES;
+    },
     get ReviewDiagnosticResultDto () {
         return ReviewDiagnosticResultDto;
     },
@@ -68,6 +74,18 @@ _export(exports, {
     },
     get SignClinicalNoteSchema () {
         return SignClinicalNoteSchema;
+    },
+    get UpdatePrescriptionDto () {
+        return UpdatePrescriptionDto;
+    },
+    get UpdatePrescriptionSchema () {
+        return UpdatePrescriptionSchema;
+    },
+    get UpdateReferralDto () {
+        return UpdateReferralDto;
+    },
+    get UpdateReferralSchema () {
+        return UpdateReferralSchema;
     }
 });
 const _zoddto = require("../../../common/validation/zod-dto");
@@ -102,19 +120,47 @@ const CreateCarePlanSchema = _zod.z.object({
 });
 let CreateCarePlanDto = class CreateCarePlanDto extends (0, _zoddto.createZodDto)(CreateCarePlanSchema) {
 };
+const PRESCRIPTION_STATUSES = [
+    'issued',
+    'sent_to_pharmacy',
+    'dispensed',
+    'cancelled'
+];
+const REFERRAL_STATUSES = [
+    'sent',
+    'accepted',
+    'appointment_arranged',
+    'completed',
+    'declined'
+];
 const CreatePrescriptionSchema = _zod.z.object({
     prescribedByProviderId: _zod.z.uuid(),
     medicationName: _zod.z.string().min(1).max(300),
-    instructions: _zod.z.string().min(1).max(2000)
+    instructions: _zod.z.string().min(1).max(2000),
+    pharmacy: _zod.z.string().trim().min(1).max(300).optional()
 });
 let CreatePrescriptionDto = class CreatePrescriptionDto extends (0, _zoddto.createZodDto)(CreatePrescriptionSchema) {
+};
+const UpdatePrescriptionSchema = _zod.z.object({
+    status: _zod.z.enum(PRESCRIPTION_STATUSES).optional(),
+    pharmacy: _zod.z.string().trim().min(1).max(300).nullable().optional()
+}).refine((body)=>Object.values(body).some((value)=>value !== undefined), 'Nothing to update.');
+let UpdatePrescriptionDto = class UpdatePrescriptionDto extends (0, _zoddto.createZodDto)(UpdatePrescriptionSchema) {
 };
 const CreateReferralSchema = _zod.z.object({
     referredByProviderId: _zod.z.uuid(),
     reason: _zod.z.string().min(1).max(2000),
-    referredToDescription: _zod.z.string().min(1).max(500)
+    referredToDescription: _zod.z.string().min(1).max(500),
+    specialty: _zod.z.string().trim().min(1).max(200).optional(),
+    nextStep: _zod.z.string().trim().min(1).max(1000).optional()
 });
 let CreateReferralDto = class CreateReferralDto extends (0, _zoddto.createZodDto)(CreateReferralSchema) {
+};
+const UpdateReferralSchema = _zod.z.object({
+    status: _zod.z.enum(REFERRAL_STATUSES).optional(),
+    nextStep: _zod.z.string().trim().min(1).max(1000).nullable().optional()
+}).refine((body)=>Object.values(body).some((value)=>value !== undefined), 'Nothing to update.');
+let UpdateReferralDto = class UpdateReferralDto extends (0, _zoddto.createZodDto)(UpdateReferralSchema) {
 };
 const CreateDiagnosticOrderSchema = _zod.z.object({
     orderedByProviderId: _zod.z.uuid(),
