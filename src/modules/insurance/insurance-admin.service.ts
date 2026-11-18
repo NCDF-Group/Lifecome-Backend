@@ -6,6 +6,7 @@ import { insuranceEnquiries, insurancePolicies, patients } from '../../db/schema
 import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { AuditService } from '../audit/audit.service';
+import { PatientEmailService } from '../patient-preferences/patient-email.service';
 import type {
   ListInsuranceEnquiriesQueryDto,
   ListInsurancePoliciesQueryDto,
@@ -21,6 +22,7 @@ export class InsuranceAdminService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly audit: AuditService,
+    private readonly emails: PatientEmailService,
   ) {}
 
   /** Pending policies first, oldest first. */
@@ -94,6 +96,10 @@ export class InsuranceAdminService {
       resourceType: 'insurance_policy',
       resourceId: id,
       metadata: { decision: input.decision },
+    });
+    await this.emails.send(updated.patientId, {
+      template: 'patient.policy_update',
+      data: { providerName: updated.providerName, decision: input.decision, path: `/portal/services/insurance/policies/${updated.id}` },
     });
     return updated;
   }

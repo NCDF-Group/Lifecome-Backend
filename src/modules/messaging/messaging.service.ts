@@ -7,6 +7,8 @@ import { DRIZZLE, type Database } from '../../db/client';
 import { messageThreads, messages, patients } from '../../db/schema';
 import { PatientService } from '../patient/patient.service';
 import { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
+import { PatientEmailService } from '../patient-preferences/patient-email.service';
+import { PatientPreferencesService } from '../patient-preferences/patient-preferences.service';
 import type { CreateMyThreadDto, ListThreadsAdminQueryDto, SendMessageDto } from './dto/messaging.dto';
 
 export type MessageThread = typeof messageThreads.$inferSelect;
@@ -24,6 +26,8 @@ export class MessagingService {
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly patients: PatientService,
     private readonly notifications: PatientNotificationsService,
+    private readonly preferences: PatientPreferencesService,
+    private readonly emails: PatientEmailService,
   ) {}
 
   // ---- Patient side ---------------------------------------------------------------------------
@@ -125,14 +129,19 @@ export class MessagingService {
       .values({ threadId, senderType: 'care_team', senderId: staffId, body: input.body })
       .returning();
 
-    await this.notifications.notify({
-      patientId: thread.patientId,
-      kind: 'support',
-      body: 'Sent you a Message',
-      preview: input.body.length > 160 ? `${input.body.slice(0, 157)}...` : input.body,
-      actionTarget: 'messages',
-      actionRef: threadId,
-    });
+    // "Messages from your team" in Profile > Notifications turns off both the in-app notification and the email
+    const wantsMessageUpdates = await this.preferences.allows(thread.patientId, 'teamMessages').catch(() => true);
+    if (wantsMessageUpdates) {
+      await this.notifications.notify({
+        patientId: thread.patientId,
+        kind: 'support',
+        body: 'Sent you a Message',
+        preview: input.body.length > 160 ? `${input.body.slice(0, 157)}...` : input.body,
+        actionTarget: 'messages',
+        actionRef: threadId,
+      });
+    }
+    await this.emails.send(thread.patientId, { template: 'patient.team_message', data: { path: `/portal/messages/${threadId}` } });
     return message;
   }
 

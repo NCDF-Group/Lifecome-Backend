@@ -31,6 +31,7 @@ import { MessagingModule } from './modules/messaging/messaging.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PatientModule } from './modules/patient/patient.module';
 import { PatientNotificationsModule } from './modules/patient-notifications/patient-notifications.module';
+import { PatientPreferencesModule } from './modules/patient-preferences/patient-preferences.module';
 import { PayerModule } from './modules/payer/payer.module';
 import { PaymentModule } from './modules/payment/payment.module';
 import { ProviderDirectoryModule } from './modules/provider-directory/provider-directory.module';
@@ -85,6 +86,7 @@ import { VisitsModule } from './modules/visits/visits.module';
     IdentityModule,
     PatientModule,
     PatientNotificationsModule,
+    PatientPreferencesModule,
     PayerModule,
     EligibilityModule,
     AuthorisationModule,

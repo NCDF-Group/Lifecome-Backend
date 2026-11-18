@@ -7,6 +7,7 @@ import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { assertTransition, type TransitionMap } from '../../common/errors/assert-transition';
 import { AuditService } from '../audit/audit.service';
+import { PatientEmailService } from '../patient-preferences/patient-email.service';
 import type {
   CreateShopProductDto,
   ListShopOrdersQueryDto,
@@ -50,7 +51,12 @@ export class ShopAdminService {
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly audit: AuditService,
     private readonly stripe: StripeService,
+    private readonly emails: PatientEmailService,
   ) {}
+
+  private orderPath(orderId: string) {
+    return `/portal/services/wellbeing/shop/orders/${orderId}`;
+  }
 
   private record(staffId: string, resourceType: string, resourceId: string, metadata: Record<string, unknown>) {
     return this.audit.record({ actorType: 'staff', actorId: staffId, action: 'admin_action', resourceType, resourceId, metadata });
@@ -132,6 +138,13 @@ export class ShopAdminService {
     }
 
     await this.record(staffId, 'shop_order', id, { from: order.status, to: input.status, refundedPence: refundPence });
+    // An order abandoned at the payment page was never placed, so there's nothing to tell the patient
+    if (input.status !== 'cancelled' || order.paymentStatus !== 'pending') {
+      await this.emails.send(order.patientId, {
+        template: 'patient.order_update',
+        data: { orderNumber: order.orderNumber, status: input.status, refunded: refundPence > 0, path: this.orderPath(order.id) },
+      });
+    }
     return result;
   }
 
@@ -284,6 +297,18 @@ export class ShopAdminService {
     }
 
     await this.record(staffId, 'shop_return', id, { from: request.status, to: input.status, refundedPence: refundPence });
+    if (refundPence > 0) {
+      const [order] = await this.db
+        .select({ id: shopOrders.id, patientId: shopOrders.patientId, orderNumber: shopOrders.orderNumber })
+        .from(shopOrders)
+        .where(eq(shopOrders.id, request.orderId));
+      if (order) {
+        await this.emails.send(order.patientId, {
+          template: 'patient.order_update',
+          data: { orderNumber: order.orderNumber, status: 'refunded', path: this.orderPath(order.id) },
+        });
+      }
+    }
     return updated;
   }
 }

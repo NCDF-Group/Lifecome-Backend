@@ -1,4 +1,4 @@
-import { jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { notificationDeliveryStatusEnum, patientNotificationKindEnum } from './enums';
 import { userAccounts } from './identity.schema';
@@ -46,4 +46,39 @@ export const patientNotifications = pgTable('patient_notifications', {
   actionRef: uuid('action_ref'),
   readAt: timestamp('read_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * What the patient wants to hear about, from Profile > Notifications ("Stay informed") and Privacy &
+ * permissions. No row means the defaults: service updates on, optional uses of their data off.
+ */
+export const patientPreferences = pgTable('patient_preferences', {
+  patientId: uuid('patient_id')
+    .primaryKey()
+    .references(() => patients.id, { onDelete: 'cascade' }),
+  /** Emails before GP, wellbeing, care and test visits */
+  appointmentReminders: boolean('appointment_reminders').notNull().default(true),
+  /** An email and in-app notification when the team replies */
+  teamMessages: boolean('team_messages').notNull().default(true),
+  /** Emails when a shop order is dispatched, delivered, cancelled or refunded */
+  orderUpdates: boolean('order_updates').notNull().default(true),
+  /** Emails when a linked insurance policy is verified or can't be verified */
+  policyUpdates: boolean('policy_updates').notNull().default(true),
+  /** Consent to tailor wellbeing suggestions from app activity; opt-in */
+  personalisedSuggestions: boolean('personalised_suggestions').notNull().default(false),
+  /** Consent to optional service and product news; opt-in */
+  productUpdates: boolean('product_updates').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One row per reminder sent, so each visit is reminded once. The key includes the start time, so a
+ * rescheduled visit gets a fresh reminder.
+ */
+export const sentReminders = pgTable('sent_reminders', {
+  eventKey: text('event_key').primaryKey(),
+  patientId: uuid('patient_id')
+    .notNull()
+    .references(() => patients.id, { onDelete: 'cascade' }),
+  sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
 });
