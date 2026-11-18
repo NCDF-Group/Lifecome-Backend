@@ -51,13 +51,14 @@ export function renderStaffInvitePage(preview: StaffInvitationPreview, token?: s
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
     <title>${preview.ok ? 'Set up your LifeCome account' : 'Invitation unavailable'}</title>
     <link rel="stylesheet" href="/api/v1/admin/auth/invites/client.css" />
     <script src="/api/v1/admin/auth/invites/client.js" defer></script>
   </head>
   <body>
     <main class="card">
-      <div class="brand"><span class="brand-mark">L</span><span>LifeCome Health</span></div>
+      <div class="brand"><img src="https://admin.lifecomelive.com/brand/lifecome-health-mark.svg" alt="" width="36" height="34" /><span>LifeCome Health</span></div>
       ${content}
     </main>
   </body>
@@ -118,7 +119,7 @@ export const STAFF_INVITE_CLIENT_CSS = `
 body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; }
 .card { width: min(100%, 440px); padding: 32px; border: 1px solid #dce5ea; border-radius: 18px; background: #fff; box-shadow: 0 16px 44px rgba(24, 59, 86, .08); }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; color: #183b56; font-size: 17px; font-weight: 700; }
-.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #37a775; color: #fff; }
+.brand img { width: 36px; height: 34px; object-fit: contain; }
 h1, h2 { margin: 0 0 12px; color: #183b56; }
 .intro { margin: 0 0 8px; line-height: 1.55; }
 .sub { margin: 0 0 24px; color: #667784; line-height: 1.55; }
