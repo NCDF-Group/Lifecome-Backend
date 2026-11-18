@@ -7,6 +7,7 @@ import { REDIS_CLIENT, RedisModule } from './redis.module';
 export const QUEUE_NAMES = {
   NOTIFICATIONS: 'notifications',
   RECONCILIATION: 'reconciliation',
+  REMINDERS: 'reminders',
 } as const;
 
 /**
@@ -23,7 +24,7 @@ export const QUEUE_NAMES = {
       inject: [REDIS_CLIENT],
       useFactory: (connection: Redis) => ({ connection }),
     }),
-    BullModule.registerQueue({ name: QUEUE_NAMES.NOTIFICATIONS }, { name: QUEUE_NAMES.RECONCILIATION }),
+    BullModule.registerQueue({ name: QUEUE_NAMES.NOTIFICATIONS }, { name: QUEUE_NAMES.RECONCILIATION }, { name: QUEUE_NAMES.REMINDERS }),
   ],
   exports: [BullModule],
 })

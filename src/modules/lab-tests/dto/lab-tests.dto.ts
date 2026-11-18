@@ -74,6 +74,8 @@ export const CreatePatientTestOrderSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
   notificationPreference: z.enum(NOTIFICATION_PREFERENCES),
   callbackPreference: z.enum(CALLBACK_PREFERENCES),
+  /** The branch the patient chose for their visit; the price list's location is used without one */
+  clinicId: z.uuid().optional(),
   acceptTerms: z.literal(true, { error: 'Please accept the terms and cancellation policy.' }),
 });
 export class CreatePatientTestOrderDto extends createZodDto(CreatePatientTestOrderSchema) {}

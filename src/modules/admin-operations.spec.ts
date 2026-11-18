@@ -11,10 +11,12 @@ import { InsuranceAdminService } from './insurance/insurance-admin.service';
 import type { PayerAdapterRegistry } from './payer/adapters/payer-adapter.registry';
 import { CreatePayerSchema } from './payer/dto/payer.dto';
 import { PayerAdminService } from './payer/payer-admin.service';
+import type { PatientEmailService } from './patient-preferences/patient-email.service';
 import { ORDER_TRANSITIONS } from './shop/shop-admin.service';
 
 const db = {} as Database;
 const audit = { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService;
+const emails = { send: vi.fn().mockResolvedValue(undefined) } as unknown as PatientEmailService;
 
 /** Asserts that `run` rejects with an AppException carrying `code`. */
 async function expectCode(run: () => Promise<unknown>, code: string) {
@@ -88,7 +90,7 @@ describe('PayerAdminService', () => {
 });
 
 describe('InsuranceAdminService', () => {
-  const service = new InsuranceAdminService(db, audit);
+  const service = new InsuranceAdminService(db, audit, emails);
 
   it('refuses to decide a policy twice', async () => {
     vi.spyOn(service, 'getPolicy').mockResolvedValue({ id: 'pol-1', verificationStatus: 'verified' } as never);

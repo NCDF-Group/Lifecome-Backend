@@ -8,7 +8,7 @@ import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { assertTransition, type TransitionMap } from '../../common/errors/assert-transition';
 import { DRIZZLE, type Database } from '../../db/client';
-import { patients, staffAccounts, testCheckPrices, testOrders, testResults, userAccounts } from '../../db/schema';
+import { operatingClinics, patients, staffAccounts, testCheckPrices, testOrders, testResults, userAccounts } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { PatientService } from '../patient/patient.service';
 import { StripeService, paymentIntentIdOf, receiptUrlOf } from '../shop/stripe.service';
@@ -152,6 +152,16 @@ export class LabTestsService {
     return { ...toPatientOrder(order), result: toPatientResult(result) };
   }
 
+  /** Where the patient goes for a check booked at a branch: only an open branch can be chosen */
+  private async branchLocation(clinicId: string): Promise<string> {
+    const [clinic] = await this.db
+      .select({ name: operatingClinics.name, address: operatingClinics.address, postcode: operatingClinics.postcode })
+      .from(operatingClinics)
+      .where(and(eq(operatingClinics.id, clinicId), eq(operatingClinics.isActive, true)));
+    if (!clinic) throw new AppException('CLINIC_UNAVAILABLE', "That branch isn't taking bookings. Please choose another.", HttpStatus.BAD_REQUEST);
+    return `${clinic.name}, ${clinic.address}, ${clinic.postcode}`;
+  }
+
   /**
    * Saves a self-pay check as awaiting payment and opens a Stripe Checkout page for it. It only
    * appears in "My tests" once Stripe confirms the payment (webhook or `confirmMyPayment`).
@@ -173,6 +183,8 @@ export class LabTestsService {
       throw new AppException('APPOINTMENT_TIME_INVALID', 'Choose an appointment time in the next 90 days.', HttpStatus.BAD_REQUEST);
     }
 
+    const location = input.clinicId ? await this.branchLocation(input.clinicId) : check.location;
+
     await this.abandonUnpaidOrders(patient.id);
 
     const now = new Date();
@@ -185,7 +197,7 @@ export class LabTestsService {
         status: 'appointment_arranged',
         fundingRoute: 'self_pay',
         appointmentAt,
-        location: check.location,
+        location,
         paymentStatus: 'pending',
         totalPence: check.pricePence,
         hasSymptoms: input.hasSymptoms,

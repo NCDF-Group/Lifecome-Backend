@@ -114,6 +114,38 @@ describe('a patient booking a self-pay check', () => {
     expect(sets).toHaveLength(0);
   });
 
+  const booking = (clinicId?: string) => ({
+    checkType: 'general_health' as const,
+    appointmentAt: new Date(Date.now() + 86_400_000).toISOString(),
+    fundingRoute: 'self_pay' as const,
+    hasSymptoms: false,
+    notificationPreference: 'in_app' as const,
+    callbackPreference: 'ask_first' as const,
+    ...(clinicId && { clinicId }),
+    acceptTerms: true as const,
+  });
+  const check = { checkType: 'general_health', pricePence: 8900, includes: [], location: 'LifeCome Clinic, London', isActive: true };
+  const payingStripe = {
+    isConfigured: true,
+    createCheckoutSession: vi.fn().mockResolvedValue({ id: 'cs_1', url: 'https://checkout.stripe.com/x' }),
+    expireSession: vi.fn(),
+  } as unknown as StripeService;
+
+  it('is booked at the branch the patient chose', async () => {
+    const branch = { name: 'LifeCome Manchester', address: '1 Oxford Road', postcode: 'M1 1AE' };
+    const { db, sets } = fakeDb([[check], [branch], [], [{ id: 'order-1', reference: 'LC-TEST-1', totalPence: 8900 }], [{ email: 'p@example.com' }], []]);
+    const service = new LabTestsService(db, patients, audit, payingStripe, config);
+    await service.createMyOrder('account-1', booking('c1a1c000-5eed-4000-8000-000000000001'));
+    expect(sets[1]).toMatchObject({ location: 'LifeCome Manchester, 1 Oxford Road, M1 1AE' });
+  });
+
+  it("can't be booked at a branch that isn't taking bookings", async () => {
+    const { db, sets } = fakeDb([[check], []]);
+    const service = new LabTestsService(db, patients, audit, payingStripe, config);
+    await expect(service.createMyOrder('account-1', booking('c1a1c000-5eed-4000-8000-000000000001'))).rejects.toMatchObject({ code: 'CLINIC_UNAVAILABLE' });
+    expect(sets).toHaveLength(0);
+  });
+
   it('never sees Stripe references on their test', async () => {
     const paid = { ...order('appointment_arranged'), stripeCheckoutSessionId: 'cs_test_1', paymentReference: 'pi_1', paymentStatus: 'paid' };
     const { db } = fakeDb([[paid]]);
