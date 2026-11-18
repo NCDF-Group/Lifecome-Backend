@@ -92,6 +92,19 @@ export class StaffController {
     return this.staff.reissueInvitation(staff.sub, id);
   }
 
+  @Roles('platform_administrator')
+  @Get('invitations')
+  listInvitations() {
+    return this.staff.listInvitations();
+  }
+
+  @Roles('platform_administrator')
+  @Delete('invitations/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  revokeInvitation(@CurrentStaff() staff: StaffTokenPayload, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.staff.revokeInvitation(staff.sub, id);
+  }
+
   @Get()
   list(@Query() query: ListStaffQueryDto) {
     return this.staff.list(query);
