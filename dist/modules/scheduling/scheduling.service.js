@@ -38,9 +38,9 @@ function _ts_param(paramIndex, decorator) {
 }
 const HOLD_MINUTES = 10;
 let SchedulingService = class SchedulingService {
-    async listAvailable(providerId) {
+    /** A clinician's open times: at `clinicId` when given, otherwise their online (video or phone) times. */ async listAvailable(providerId, clinicId) {
         const now = new Date();
-        return this.db.select().from(_schema.availabilitySlots).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.availabilitySlots.providerId, providerId), (0, _drizzleorm.eq)(_schema.availabilitySlots.isBooked, false), (0, _drizzleorm.gt)(_schema.availabilitySlots.startsAt, now), (0, _drizzleorm.or)((0, _drizzleorm.isNull)(_schema.availabilitySlots.heldUntil), (0, _drizzleorm.lt)(_schema.availabilitySlots.heldUntil, now))));
+        return this.db.select().from(_schema.availabilitySlots).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.availabilitySlots.providerId, providerId), clinicId ? (0, _drizzleorm.eq)(_schema.availabilitySlots.clinicId, clinicId) : (0, _drizzleorm.isNull)(_schema.availabilitySlots.clinicId), (0, _drizzleorm.eq)(_schema.availabilitySlots.isBooked, false), (0, _drizzleorm.gt)(_schema.availabilitySlots.startsAt, now), (0, _drizzleorm.or)((0, _drizzleorm.isNull)(_schema.availabilitySlots.heldUntil), (0, _drizzleorm.lt)(_schema.availabilitySlots.heldUntil, now))));
     }
     async createSlot(input) {
         const [slot] = await this.db.insert(_schema.availabilitySlots).values({

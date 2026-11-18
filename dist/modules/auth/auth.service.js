@@ -10,6 +10,7 @@ Object.defineProperty(exports, "AuthService", {
 });
 const _common = require("@nestjs/common");
 const _jwt = require("@nestjs/jwt");
+const _configuration = require("../../common/config/configuration");
 const _appexception = require("../../common/errors/app-exception");
 const _staffservice = require("../staff/staff.service");
 function _ts_decorate(decorators, target, key, desc) {
@@ -37,10 +38,14 @@ let AuthService = class AuthService {
         if (!account) {
             throw new _appexception.AppException('INVALID_CREDENTIALS', 'Email or password is incorrect.', _common.HttpStatus.UNAUTHORIZED);
         }
+        // Signed with the staff secret explicitly, so this can never mint a token with the patient one
         const accessToken = await this.jwt.signAsync({
             sub: account.id,
             email: account.email,
             role: account.role
+        }, {
+            secret: this.config.staffJwtSecret,
+            expiresIn: TOKEN_TTL_SECONDS
         });
         return {
             accessToken,
@@ -48,9 +53,16 @@ let AuthService = class AuthService {
             staff: account
         };
     }
-    constructor(staff, jwt){
+    previewInvitation(token) {
+        return this.staff.previewInvitation(token);
+    }
+    acceptInvitation(token, input) {
+        return this.staff.acceptInvitation(token, input);
+    }
+    constructor(staff, jwt, config){
         this.staff = staff;
         this.jwt = jwt;
+        this.config = config;
     }
 };
 AuthService = _ts_decorate([
@@ -58,7 +70,8 @@ AuthService = _ts_decorate([
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
         typeof _staffservice.StaffService === "undefined" ? Object : _staffservice.StaffService,
-        typeof _jwt.JwtService === "undefined" ? Object : _jwt.JwtService
+        typeof _jwt.JwtService === "undefined" ? Object : _jwt.JwtService,
+        typeof _configuration.AppConfigService === "undefined" ? Object : _configuration.AppConfigService
     ])
 ], AuthService);
 

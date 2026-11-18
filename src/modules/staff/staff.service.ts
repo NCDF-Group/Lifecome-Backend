@@ -224,6 +224,7 @@ export class StaffService {
       .where(eq(staffInvitations.tokenHash, tokenHash));
     if (!row) return { ok: false, reason: 'invalid' };
     if (row.acceptedAt || row.status === 'active') return { ok: false, reason: 'accepted' };
+    if (row.status !== 'pending') return { ok: false, reason: 'revoked' };
     if (row.revokedAt) return { ok: false, reason: 'revoked' };
     if (row.expiresAt.getTime() <= Date.now()) return { ok: false, reason: 'expired' };
     return { ok: true, id: row.id, email: row.email, fullName: row.fullName, role: row.role, expiresAt: row.expiresAt };
@@ -335,6 +336,25 @@ export class StaffService {
         "The master admin's role and status can't be changed from the console.",
         HttpStatus.CONFLICT,
       );
+    }
+    if (input.status === 'active' && current.status !== 'active') {
+      const [openInvitation] = await this.db
+        .select({ id: staffInvitations.id })
+        .from(staffInvitations)
+        .where(
+          and(
+            eq(staffInvitations.staffAccountId, id),
+            isNull(staffInvitations.acceptedAt),
+            isNull(staffInvitations.revokedAt),
+          ),
+        );
+      if (current.status === 'pending' || openInvitation) {
+        throw new AppException(
+          'STAFF_INVITE_SETUP_REQUIRED',
+          'This staff member must finish password setup through the invitation link before activation.',
+          HttpStatus.CONFLICT,
+        );
+      }
     }
     const patch: Partial<StaffAccount> = { ...input };
     if (input.role !== undefined || input.providerId !== undefined) {

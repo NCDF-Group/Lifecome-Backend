@@ -73,10 +73,36 @@ let BookingService = class BookingService {
         }
         const [service] = await this.db.select().from(_schema.clinicalServices).where((0, _drizzleorm.eq)(_schema.clinicalServices.id, input.clinicalServiceId));
         if (!service || !service.isActive) throw new _appexception.NotFoundAppException('Clinical service');
+        const { clinicId, ...booking } = input;
+        const clinicDetails = await this.clinicDetailsFor(slot, input.consultationMode, clinicId);
         return this.create({
-            ...input,
+            ...booking,
+            ...clinicDetails,
             patientId: patient.id
         });
+    }
+    /**
+   * A time at a clinic can only be booked in person, and the clinic's details are copied onto the
+   * appointment from the clinic itself, not from text the app sends.
+   */ async clinicDetailsFor(slot, mode, clinicId) {
+        if (!slot.clinicId) {
+            if (clinicId) throw new _appexception.AppException('SLOT_CLINIC_MISMATCH', "That time isn't at this clinic. Please choose another.", _common.HttpStatus.BAD_REQUEST);
+            return {};
+        }
+        if (mode !== 'in_person') {
+            throw new _appexception.AppException('SLOT_MODE_MISMATCH', 'That time is for an in-clinic appointment.', _common.HttpStatus.BAD_REQUEST);
+        }
+        if (clinicId && clinicId !== slot.clinicId) {
+            throw new _appexception.AppException('SLOT_CLINIC_MISMATCH', "That time isn't at this clinic. Please choose another.", _common.HttpStatus.BAD_REQUEST);
+        }
+        const [clinic] = await this.db.select().from(_schema.operatingClinics).where((0, _drizzleorm.eq)(_schema.operatingClinics.id, slot.clinicId));
+        if (!clinic || !clinic.isActive) throw new _appexception.NotFoundAppException('Operating clinic');
+        return {
+            locationCity: clinic.city,
+            clinicName: clinic.name,
+            clinicAddress: `${clinic.address}, ${clinic.postcode}`,
+            arrivalInstructions: clinic.arrivalInstructions
+        };
     }
     /** The patient's own appointments, soonest-created first. */ async listForPatient(accountId) {
         const patient = await this.patients.getByUserAccountId(accountId);
@@ -86,7 +112,8 @@ let BookingService = class BookingService {
             providerName: _schema.providers.displayName,
             serviceName: _schema.clinicalServices.name,
             startsAt: _schema.availabilitySlots.startsAt,
-            durationMinutes: _schema.availabilitySlots.durationMinutes
+            durationMinutes: _schema.availabilitySlots.durationMinutes,
+            clinicId: _schema.availabilitySlots.clinicId
         }).from(_schema.appointments).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.appointments.providerId, _schema.providers.id)).innerJoin(_schema.clinicalServices, (0, _drizzleorm.eq)(_schema.appointments.clinicalServiceId, _schema.clinicalServices.id)).innerJoin(_schema.availabilitySlots, (0, _drizzleorm.eq)(_schema.appointments.availabilitySlotId, _schema.availabilitySlots.id)).where((0, _drizzleorm.eq)(_schema.appointments.patientId, patient.id)).orderBy((0, _drizzleorm.desc)(_schema.availabilitySlots.startsAt));
     }
     /** One appointment, but only if it belongs to this patient - anyone else's looks like it doesn't exist. */ async getForPatient(accountId, id) {
@@ -96,7 +123,8 @@ let BookingService = class BookingService {
             providerName: _schema.providers.displayName,
             serviceName: _schema.clinicalServices.name,
             startsAt: _schema.availabilitySlots.startsAt,
-            durationMinutes: _schema.availabilitySlots.durationMinutes
+            durationMinutes: _schema.availabilitySlots.durationMinutes,
+            clinicId: _schema.availabilitySlots.clinicId
         }).from(_schema.appointments).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.appointments.providerId, _schema.providers.id)).innerJoin(_schema.clinicalServices, (0, _drizzleorm.eq)(_schema.appointments.clinicalServiceId, _schema.clinicalServices.id)).innerJoin(_schema.availabilitySlots, (0, _drizzleorm.eq)(_schema.appointments.availabilitySlotId, _schema.availabilitySlots.id)).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.appointments.id, id), (0, _drizzleorm.eq)(_schema.appointments.patientId, patient.id)));
         if (!row) throw new _appexception.NotFoundAppException('Appointment');
         return row;
@@ -128,6 +156,10 @@ let BookingService = class BookingService {
         if (!newSlot) throw new _appexception.NotFoundAppException('Availability slot');
         if (newSlot.providerId !== current.providerId) {
             throw new _appexception.AppException('SLOT_PROVIDER_MISMATCH', 'That time does not belong to this clinician.', _common.HttpStatus.BAD_REQUEST);
+        }
+        // A new time stays at the same place: the same clinic, or online
+        if (newSlot.clinicId !== current.clinicId) {
+            throw new _appexception.AppException('SLOT_CLINIC_MISMATCH', 'Please choose a time at the same place as your appointment.', _common.HttpStatus.BAD_REQUEST);
         }
         if (newSlot.startsAt.getTime() <= Date.now()) {
             throw new _appexception.AppException('SLOT_IN_PAST', 'That time has already passed. Please choose another.', _common.HttpStatus.BAD_REQUEST);
@@ -215,11 +247,10 @@ let BookingService = class BookingService {
         try {
             const [row] = await this.db.select({
                 providerName: _schema.providers.displayName,
-                startsAt: _schema.availabilitySlots.startsAt,
-                country: _schema.patients.country
-            }).from(_schema.appointments).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.appointments.providerId, _schema.providers.id)).innerJoin(_schema.availabilitySlots, (0, _drizzleorm.eq)(_schema.appointments.availabilitySlotId, _schema.availabilitySlots.id)).innerJoin(_schema.patients, (0, _drizzleorm.eq)(_schema.appointments.patientId, _schema.patients.id)).where((0, _drizzleorm.eq)(_schema.appointments.id, appointment.id));
+                startsAt: _schema.availabilitySlots.startsAt
+            }).from(_schema.appointments).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.appointments.providerId, _schema.providers.id)).innerJoin(_schema.availabilitySlots, (0, _drizzleorm.eq)(_schema.appointments.availabilitySlotId, _schema.availabilitySlots.id)).where((0, _drizzleorm.eq)(_schema.appointments.id, appointment.id));
             if (!row) return;
-            const timeZone = row.country === 'GB' ? 'Europe/London' : 'Africa/Lagos';
+            const timeZone = 'Europe/London';
             const day = new Intl.DateTimeFormat('en-GB', {
                 weekday: 'long',
                 day: 'numeric',

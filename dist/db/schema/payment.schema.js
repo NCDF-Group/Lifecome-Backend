@@ -16,8 +16,8 @@ const paymentTransactions = (0, _pgcore.pgTable)('payment_transactions', {
     appointmentId: (0, _pgcore.uuid)('appointment_id').notNull().references(()=>_bookingschema.appointments.id, {
         onDelete: 'restrict'
     }),
-    amountKobo: (0, _pgcore.integer)('amount_kobo').notNull(),
-    currency: (0, _pgcore.text)('currency').notNull().default('NGN'),
+    /** In the minor unit of `currency`, so pence for GBP. */ amountKobo: (0, _pgcore.integer)('amount_kobo').notNull(),
+    currency: (0, _pgcore.text)('currency').notNull().default('GBP'),
     status: (0, _enums.paymentStatusEnum)('status').notNull().default('initiated'),
     gateway: (0, _pgcore.text)('gateway').notNull(),
     gatewayReference: (0, _pgcore.text)('gateway_reference'),

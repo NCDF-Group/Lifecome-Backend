@@ -14,6 +14,7 @@ const _drizzleorm = require("drizzle-orm");
 const _client = require("../../db/client");
 const _schema = require("../../db/schema");
 const _appexception = require("../../common/errors/app-exception");
+const _dailycallprovider = require("./daily-call.provider");
 function _ts_decorate(decorators, target, key, desc) {
     var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
     if (typeof Reflect === "object" && typeof Reflect.decorate === "function") {
@@ -43,10 +44,8 @@ function _ts_param(paramIndex, decorator) {
  *   BOOKED → CHECK_IN_OPEN → DEVICE_CHECK → WAITING → CLINICIAN_JOINING → CONNECTED → ENDED
  *                            ↘ SUPPORT / RECONNECT / AUDIO_FALLBACK ↗
  *
- * Only the transitions below are legal; anything else throws. No RTC vendor is wired in yet
- * (blueprint §10 / tech-stack-recommendation §9 — an open ⚠ decision), so `roomName` is a
- * placeholder and no participant tokens are issued. When a vendor is chosen, that logic replaces
- * the TODO in `start()` without changing this state machine.
+ * Only the transitions below are legal; anything else throws. Daily room and token creation lives
+ * beside this lifecycle so credentials are scoped to one appointment.
  */ const ALLOWED_TRANSITIONS = {
     booked: [
         'check_in_open'
@@ -59,11 +58,13 @@ function _ts_param(paramIndex, decorator) {
     ],
     waiting: [
         'clinician_joining',
-        'reconnecting'
+        'reconnecting',
+        'ended'
     ],
     clinician_joining: [
         'connected',
-        'reconnecting'
+        'reconnecting',
+        'ended'
     ],
     connected: [
         'reconnecting',
@@ -85,13 +86,51 @@ function _ts_param(paramIndex, decorator) {
 let ConsultationService = class ConsultationService {
     async getOrCreateForAppointment(appointmentId) {
         const [existing] = await this.db.select().from(_schema.consultationSessions).where((0, _drizzleorm.eq)(_schema.consultationSessions.appointmentId, appointmentId));
-        if (existing) return existing;
-        // TODO: once an RTC vendor is chosen, create the room with that provider here instead.
+        if (existing) {
+            if (existing.roomName?.startsWith('lc-')) return existing;
+            const [updated] = await this.db.update(_schema.consultationSessions).set({
+                roomName: `lc-${(0, _nodecrypto.randomUUID)()}`
+            }).where((0, _drizzleorm.eq)(_schema.consultationSessions.id, existing.id)).returning();
+            return updated ?? existing;
+        }
         const [created] = await this.db.insert(_schema.consultationSessions).values({
             appointmentId,
-            roomName: `room_${(0, _nodecrypto.randomUUID)()}`
+            roomName: `lc-${(0, _nodecrypto.randomUUID)()}`
         }).returning();
         return created;
+    }
+    /** The clinician starts the room; patients can join only after this transition. */ async issueClinicianJoinCredentials(appointmentId, clinicianId, clinicianName) {
+        let session = await this.getOrCreateForAppointment(appointmentId);
+        if (session.status === 'waiting') {
+            session = await this.transition(appointmentId, 'clinician_joining');
+        } else if (![
+            'clinician_joining',
+            'connected',
+            'reconnecting',
+            'audio_fallback'
+        ].includes(session.status)) {
+            throw new _appexception.AppException('CONSULTATION_NOT_READY', 'The patient must check in before you can start this consultation.', _common.HttpStatus.CONFLICT);
+        }
+        return this.createJoinCredentials(session, clinicianId, clinicianName);
+    }
+    /** Issue a short-lived room token after the clinician has started the consultation. */ async issuePatientJoinCredentials(appointmentId, patientId) {
+        const session = await this.getOrCreateForAppointment(appointmentId);
+        if (![
+            'clinician_joining',
+            'connected',
+            'reconnecting',
+            'audio_fallback'
+        ].includes(session.status)) {
+            throw new _appexception.AppException('CONSULTATION_NOT_STARTED', 'Your clinician has not started the call yet.', _common.HttpStatus.CONFLICT);
+        }
+        return this.createJoinCredentials(session, patientId, 'Patient');
+    }
+    async createJoinCredentials(session, participantId, participantName) {
+        if (!this.daily) {
+            throw new _appexception.AppException('DAILY_NOT_CONFIGURED', 'Video calls are not configured on this server yet.', 503);
+        }
+        if (!session.roomName) throw new _appexception.NotFoundAppException('Consultation room');
+        return this.daily.issueJoinCredentials(session.roomName, participantId, participantName);
     }
     async transition(appointmentId, to) {
         const session = await this.getOrCreateForAppointment(appointmentId);
@@ -108,16 +147,19 @@ let ConsultationService = class ConsultationService {
         if (!updated) throw new _appexception.NotFoundAppException('Consultation session');
         return updated;
     }
-    constructor(db){
+    constructor(db, daily){
         this.db = db;
+        this.daily = daily;
     }
 };
 ConsultationService = _ts_decorate([
     (0, _common.Injectable)(),
     _ts_param(0, (0, _common.Inject)(_client.DRIZZLE)),
+    _ts_param(1, (0, _common.Optional)()),
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
-        typeof Database === "undefined" ? Object : Database
+        typeof Database === "undefined" ? Object : Database,
+        typeof _dailycallprovider.DailyCallProvider === "undefined" ? Object : _dailycallprovider.DailyCallProvider
     ])
 ], ConsultationService);
 

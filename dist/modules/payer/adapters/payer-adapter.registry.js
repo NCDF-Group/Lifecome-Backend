@@ -33,6 +33,9 @@ let PayerAdapterRegistry = class PayerAdapterRegistry {
     register(adapter) {
         this.adapters.set(adapter.payerCode, adapter);
     }
+    has(payerCode) {
+        return this.adapters.has(payerCode);
+    }
     get(payerCode) {
         const adapter = this.adapters.get(payerCode);
         if (!adapter) {

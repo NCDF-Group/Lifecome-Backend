@@ -10,6 +10,7 @@ Object.defineProperty(exports, "IdentityController", {
 });
 const _common = require("@nestjs/common");
 const _swagger = require("@nestjs/swagger");
+const _commonauthmodule = require("../../common/auth/common-auth.module");
 const _registerdto = require("./dto/register.dto");
 const _identityservice = require("./identity.service");
 function _ts_decorate(decorators, target, key, desc) {
@@ -37,18 +38,35 @@ function _ts_param(paramIndex, decorator) {
 }
 let IdentityController = class IdentityController {
     /** View 01 — Create Account. Collects name, email, mobile number and password in one step,
-   * then sends the first OTP by SMS to that number. */ register(body) {
-        return this.identity.register(body.firstName, body.lastName, body.email, body.phoneNumber, body.password);
+   * then sends the first verification OTP to the email address. */ register(body) {
+        return this.identity.register(body.email, body.password, {
+            firstName: body.firstName,
+            lastName: body.lastName,
+            phoneNumber: body.phoneNumber
+        });
     }
     requestOtp(body) {
         return this.identity.requestOtp(body.userAccountId);
     }
-    /** View 02 — Verify Mobile. The password was already set at registration, so a successful
+    /** View 02 — Verify Email. The password was already set at registration, so a successful
    * verify signs the patient straight in. */ verifyOtp(body) {
         return this.identity.verifyOtp(body.userAccountId, body.code);
     }
     /** Welcome back — email+password sign-in. */ login(body) {
         return this.identity.login(body.email, body.password);
+    }
+    /** "Stay signed in" / activity heartbeat - restarts the idle timeout and returns the new timing.
+   * Fails with `SESSION_TIMEOUT` (401) if the session has already timed out. */ refreshSession(account) {
+        return this.sessions.validate(account.sid, account.sub, {
+            forceTouch: true
+        }).then(({ idleTimeoutSeconds, idleExpiresAt, expiresAt })=>({
+                idleTimeoutSeconds,
+                idleExpiresAt,
+                expiresAt
+            }));
+    }
+    /** Sign out - ends the session server-side, so its token stops working immediately. */ logout(account) {
+        return this.sessions.end(account.sid, 'logout');
     }
     /** Forgot password, step 1 — always responds the same whether or not the email has an account. */ requestPasswordReset(body) {
         return this.identity.requestPasswordReset(body.email);
@@ -59,8 +77,9 @@ let IdentityController = class IdentityController {
     /** Forgot password, step 3 — consumes the code and sets the new password. */ confirmPasswordReset(body) {
         return this.identity.confirmPasswordReset(body.email, body.code, body.newPassword);
     }
-    constructor(identity){
+    constructor(identity, sessions){
         this.identity = identity;
+        this.sessions = sessions;
     }
 };
 _ts_decorate([
@@ -100,6 +119,27 @@ _ts_decorate([
     _ts_metadata("design:returntype", typeof Promise === "undefined" ? Object : Promise)
 ], IdentityController.prototype, "login", null);
 _ts_decorate([
+    (0, _common.Post)('session/refresh'),
+    (0, _common.UseGuards)(_commonauthmodule.PatientAuthGuard),
+    _ts_param(0, (0, _commonauthmodule.CurrentPatientAccount)()),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        typeof PatientAccountToken === "undefined" ? Object : PatientAccountToken
+    ]),
+    _ts_metadata("design:returntype", typeof Promise === "undefined" ? Object : Promise)
+], IdentityController.prototype, "refreshSession", null);
+_ts_decorate([
+    (0, _common.Post)('logout'),
+    (0, _common.UseGuards)(_commonauthmodule.PatientAuthGuard),
+    (0, _common.HttpCode)(_common.HttpStatus.NO_CONTENT),
+    _ts_param(0, (0, _commonauthmodule.CurrentPatientAccount)()),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        typeof PatientAccountToken === "undefined" ? Object : PatientAccountToken
+    ]),
+    _ts_metadata("design:returntype", typeof Promise === "undefined" ? Object : Promise)
+], IdentityController.prototype, "logout", null);
+_ts_decorate([
     (0, _common.Post)('password-reset/request'),
     _ts_param(0, (0, _common.Body)()),
     _ts_metadata("design:type", Function),
@@ -131,7 +171,8 @@ IdentityController = _ts_decorate([
     (0, _common.Controller)('identity'),
     _ts_metadata("design:type", Function),
     _ts_metadata("design:paramtypes", [
-        typeof _identityservice.IdentityService === "undefined" ? Object : _identityservice.IdentityService
+        typeof _identityservice.IdentityService === "undefined" ? Object : _identityservice.IdentityService,
+        typeof _commonauthmodule.PatientSessionService === "undefined" ? Object : _commonauthmodule.PatientSessionService
     ])
 ], IdentityController);
 

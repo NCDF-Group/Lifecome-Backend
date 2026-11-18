@@ -197,6 +197,16 @@ surface rather than the patient-facing endpoints above:
 - **`POST /admin/auth/login`** (`modules/auth/`) verifies email + password (scrypt, `common/security/password.ts`)
   and returns a 12-hour JWT signed with `STAFF_JWT_SECRET` — a **different** secret from
   `SESSION_JWT_SECRET`, which remains only an OTP-hashing pepper for patients.
+- **Staff onboarding:** the master admin can use `POST /admin/staff/invitations` to assign a role and
+  create a pending staff account. The response includes a temporary password (the admin may supply
+  one or let the API generate it) and a password-setup link; the password is returned only in that
+  response and is never emailed. The invitation link expires after **2 minutes**. The staff member
+  opens `GET /admin/auth/invites/:token`, enters and confirms a new password, and submits it to
+  `POST /admin/auth/invites/:token/accept`. Only then does the account become active and allow
+  sign-in through `/admin/auth/login`. If the link expires, the master can call
+  `POST /admin/staff/invitations/:inviteId/reissue` for a fresh link and temporary password.
+  `STAFF_INVITE_BASE_URL` controls the public link base; it defaults to the production API URL and
+  is set to localhost in `.env.example` for local development.
 - Every `/admin/*` route is behind `JwtAuthGuard` (verifies the bearer token) and `RolesGuard`
   (`common/auth/`) — `@Roles('platform_administrator')` on a handler restricts it further; no
   `@Roles()` at all means "any signed-in staff member."
@@ -204,6 +214,12 @@ surface rather than the patient-facing endpoints above:
   requires a `platform_administrator` to call it — so `npm run db:seed:staff` creates one directly
   from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_NAME` (`.env.example`). Change that
   password immediately in any shared environment.
+- **Seeding or rotating the master admin** uses the explicit one-time command
+  `npm run db:seed:staff:master`. It creates the configured master when none exists, or updates the
+  existing master email and password from `SEED_ADMIN_*`; it refuses to take over an email already
+  assigned to another staff account. It is never run automatically at startup. On the Hetzner API
+  container, after deploying the updated image and `.env.production`, run:
+  `docker compose -f docker-compose.prod.yml exec -T api node dist/db/seed-staff-master.js`.
 - **List/detail/aggregate endpoints** exist under `/admin/*` for exactly the console pages that
   have real UI today: `patients`, `providers` (includes suspended/pending-review, unlike the public
   `/providers`), `bookings`, `payments`, `eligibility-checks`, `audit-events`, `consent`,

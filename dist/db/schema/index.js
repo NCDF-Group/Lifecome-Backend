@@ -25,6 +25,7 @@ _export_star(require("./care.schema"), exports);
 _export_star(require("./wellbeing.schema"), exports);
 _export_star(require("./shop.schema"), exports);
 _export_star(require("./insurance.schema"), exports);
+_export_star(require("./lab-tests.schema"), exports);
 function _export_star(from, to) {
     Object.keys(from).forEach(function(k) {
         if (k !== "default" && !Object.prototype.hasOwnProperty.call(to, k)) {

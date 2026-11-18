@@ -13,6 +13,8 @@ const _auditmodule = require("../audit/audit.module");
 const _patientmodule = require("../patient/patient.module");
 const _fakepayeradapter = require("./adapters/fake-payer.adapter");
 const _payeradapterregistry = require("./adapters/payer-adapter.registry");
+const _payeradmincontroller = require("./payer-admin.controller");
+const _payeradminservice = require("./payer-admin.service");
 const _payercontroller = require("./payer.controller");
 const _payerservice = require("./payer.service");
 function _ts_decorate(decorators, target, key, desc) {
@@ -37,10 +39,12 @@ PayerModule = _ts_decorate([
             _patientmodule.PatientModule
         ],
         controllers: [
-            _payercontroller.PayerController
+            _payercontroller.PayerController,
+            _payeradmincontroller.PayerAdminController
         ],
         providers: [
             _payerservice.PayerService,
+            _payeradminservice.PayerAdminService,
             _payeradapterregistry.PayerAdapterRegistry,
             _fakepayeradapter.FakePayerAdapter
         ],

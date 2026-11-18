@@ -95,6 +95,8 @@ let CreateAppointmentDto = class CreateAppointmentDto extends (0, _zoddto.create
 };
 const CreateMyAppointmentSchema = CreateAppointmentSchema.omit({
     patientId: true
+}).extend({
+    /** In-clinic visits: the clinic the patient chose, checked against the time's clinic. */ clinicId: _zod.z.uuid().optional()
 });
 let CreateMyAppointmentDto = class CreateMyAppointmentDto extends (0, _zoddto.createZodDto)(CreateMyAppointmentSchema) {
 };

@@ -14,8 +14,12 @@ _export(exports, {
     },
     get staffAvatars () {
         return staffAvatars;
+    },
+    get staffInvitations () {
+        return staffInvitations;
     }
 });
+const _drizzleorm = require("drizzle-orm");
 const _pgcore = require("drizzle-orm/pg-core");
 const _columns = require("./columns");
 const _enums = require("./enums");
@@ -31,6 +35,8 @@ const staffAccounts = (0, _pgcore.pgTable)('staff_accounts', {
         onDelete: 'set null'
     }),
     status: (0, _enums.staffAccountStatusEnum)('status').notNull().default('active'),
+    /** The one master admin: the only account that can create staff accounts and change roles or
+     * status. Set by `db:seed:staff` (or migration 0016 for an existing database), never via the API. */ isMaster: (0, _pgcore.boolean)('is_master').notNull().default(false),
     lastLoginAt: (0, _pgcore.timestamp)('last_login_at', {
         withTimezone: true
     }),
@@ -45,7 +51,9 @@ const staffAccounts = (0, _pgcore.pgTable)('staff_accounts', {
         withTimezone: true
     }).notNull().defaultNow()
 }, (table)=>[
-        (0, _pgcore.uniqueIndex)('staff_accounts_email_idx').on(table.email)
+        (0, _pgcore.uniqueIndex)('staff_accounts_email_idx').on(table.email),
+        // At most one master admin can ever exist
+        (0, _pgcore.uniqueIndex)('staff_accounts_single_master_idx').on(table.isMaster).where((0, _drizzleorm.sql)`${table.isMaster}`)
     ]);
 const staffAvatars = (0, _pgcore.pgTable)('staff_avatars', {
     staffAccountId: (0, _pgcore.uuid)('staff_account_id').primaryKey().references(()=>staffAccounts.id, {
@@ -57,5 +65,31 @@ const staffAvatars = (0, _pgcore.pgTable)('staff_avatars', {
         withTimezone: true
     }).notNull().defaultNow()
 });
+const staffInvitations = (0, _pgcore.pgTable)('staff_invitations', {
+    id: (0, _pgcore.uuid)('id').primaryKey().defaultRandom(),
+    staffAccountId: (0, _pgcore.uuid)('staff_account_id').notNull().references(()=>staffAccounts.id, {
+        onDelete: 'cascade'
+    }),
+    tokenHash: (0, _pgcore.text)('token_hash').notNull(),
+    createdBy: (0, _pgcore.uuid)('created_by').notNull().references(()=>staffAccounts.id, {
+        onDelete: 'restrict'
+    }),
+    createdAt: (0, _pgcore.timestamp)('created_at', {
+        withTimezone: true
+    }).notNull().defaultNow(),
+    expiresAt: (0, _pgcore.timestamp)('expires_at', {
+        withTimezone: true
+    }).notNull(),
+    acceptedAt: (0, _pgcore.timestamp)('accepted_at', {
+        withTimezone: true
+    }),
+    revokedAt: (0, _pgcore.timestamp)('revoked_at', {
+        withTimezone: true
+    })
+}, (table)=>[
+        (0, _pgcore.uniqueIndex)('staff_invitations_token_hash_idx').on(table.tokenHash),
+        (0, _pgcore.index)('staff_invitations_account_idx').on(table.staffAccountId),
+        (0, _pgcore.uniqueIndex)('staff_invitations_one_open_idx').on(table.staffAccountId).where((0, _drizzleorm.sql)`${table.acceptedAt} IS NULL AND ${table.revokedAt} IS NULL`)
+    ]);
 
 //# sourceMappingURL=staff.schema.js.map

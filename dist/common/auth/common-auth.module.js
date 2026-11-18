@@ -27,6 +27,9 @@ _export(exports, {
     get PatientAuthGuard () {
         return _patientauthguard.PatientAuthGuard;
     },
+    get PatientSessionService () {
+        return _patientsessionservice.PatientSessionService;
+    },
     get Roles () {
         return _rolesdecorator.Roles;
     },
@@ -41,6 +44,7 @@ const _configuration = require("../config/configuration");
 const _currentstaffdecorator = require("./current-staff.decorator");
 const _jwtauthguard = require("./jwt-auth.guard");
 const _patientauthguard = require("./patient-auth.guard");
+const _patientsessionservice = require("./patient-session.service");
 const _rolesguard = require("./roles.guard");
 const _currentpatientaccountdecorator = require("./current-patient-account.decorator");
 const _rolesdecorator = require("./roles.decorator");
@@ -81,13 +85,15 @@ CommonAuthModule = _ts_decorate([
         providers: [
             _jwtauthguard.JwtAuthGuard,
             _rolesguard.RolesGuard,
-            _patientauthguard.PatientAuthGuard
+            _patientauthguard.PatientAuthGuard,
+            _patientsessionservice.PatientSessionService
         ],
         exports: [
             _jwt.JwtModule,
             _jwtauthguard.JwtAuthGuard,
             _rolesguard.RolesGuard,
-            _patientauthguard.PatientAuthGuard
+            _patientauthguard.PatientAuthGuard,
+            _patientsessionservice.PatientSessionService
         ]
     })
 ], CommonAuthModule);

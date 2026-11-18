@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AppConfigService } from '../../common/config/configuration';
 import { AppException } from '../../common/errors/app-exception';
 import { StaffService, type StaffSummary } from '../staff/staff.service';
+import type { AcceptStaffInvitationDto } from '../staff/dto/staff.dto';
 import type { StaffLoginDto } from './dto/auth.dto';
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // matches CommonAuthModule's JwtModule signOptions.expiresIn
@@ -41,5 +42,13 @@ export class AuthService {
       { secret: this.config.staffJwtSecret, expiresIn: TOKEN_TTL_SECONDS },
     );
     return { accessToken, expiresIn: TOKEN_TTL_SECONDS, staff: account };
+  }
+
+  previewInvitation(token: string) {
+    return this.staff.previewInvitation(token);
+  }
+
+  acceptInvitation(token: string, input: AcceptStaffInvitationDto): Promise<StaffSummary> {
+    return this.staff.acceptInvitation(token, input);
   }
 }

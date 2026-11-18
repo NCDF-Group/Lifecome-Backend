@@ -185,7 +185,7 @@ let PatientService = class PatientService {
         return profile;
     }
     /** Creates the profile on first call, updates it afterwards - idempotent for the app's sign-up step. */ async upsertMyProfile(accountId, input) {
-        const { fullName, ...rest } = input;
+        const { fullName, phoneNumber, ...rest } = input;
         const names = parseName({
             fullName,
             firstName: input.firstName,
@@ -199,7 +199,10 @@ let PatientService = class PatientService {
         // Keep userAccounts in sync with profile name
         await this.db.update(_schema.userAccounts).set({
             firstName: names.firstName,
-            lastName: names.lastName
+            lastName: names.lastName,
+            ...phoneNumber !== undefined ? {
+                phoneNumber
+            } : {}
         }).where((0, _drizzleorm.eq)(_schema.userAccounts.id, accountId));
         const existing = await this.getByUserAccountId(accountId);
         if (existing) {
@@ -217,11 +220,11 @@ let PatientService = class PatientService {
     }
     async patchMyProfile(accountId, input) {
         const existing = await this.requireProfile(accountId);
-        const { fullName, ...rest } = input;
+        const { fullName, phoneNumber, ...rest } = input;
         const updatePayload = {
             ...rest
         };
-        if (fullName !== undefined || input.firstName !== undefined || input.lastName !== undefined) {
+        if (fullName !== undefined || input.firstName !== undefined || input.lastName !== undefined || phoneNumber !== undefined) {
             const names = parseName({
                 fullName,
                 firstName: input.firstName ?? existing.firstName,
@@ -231,7 +234,10 @@ let PatientService = class PatientService {
             updatePayload.lastName = names.lastName;
             await this.db.update(_schema.userAccounts).set({
                 firstName: names.firstName,
-                lastName: names.lastName
+                lastName: names.lastName,
+                ...phoneNumber !== undefined ? {
+                    phoneNumber
+                } : {}
             }).where((0, _drizzleorm.eq)(_schema.userAccounts.id, accountId));
         }
         const [updated] = await this.db.update(_schema.patients).set({

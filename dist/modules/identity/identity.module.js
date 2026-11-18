@@ -13,7 +13,6 @@ const _config = require("@nestjs/config");
 const _jwt = require("@nestjs/jwt");
 const _configuration = require("../../common/config/configuration");
 const _emailmodule = require("../../common/email/email.module");
-const _smsmodule = require("../../common/sms/sms.module");
 const _identitycontroller = require("./identity.controller");
 const _identityservice = require("./identity.service");
 const _patientjwtauthguard = require("./patient-jwt-auth.guard");
@@ -36,7 +35,6 @@ IdentityModule = _ts_decorate([
     (0, _common.Module)({
         imports: [
             _emailmodule.EmailModule,
-            _smsmodule.SmsModule,
             // Module-scoped, so JwtService resolves to this SESSION_JWT_SECRET-signed instance here
             // (and in PatientJwtAuthGuard) rather than CommonAuthModule's global, staff-secret one.
             _jwt.JwtModule.registerAsync({
@@ -48,8 +46,10 @@ IdentityModule = _ts_decorate([
                 ],
                 useFactory: (config)=>({
                         secret: config.sessionJwtSecret,
+                        // The token lives as long as its session's absolute lifetime; the idle timeout is enforced
+                        // server-side by PatientSessionService, since a JWT can't be shortened once issued.
                         signOptions: {
-                            expiresIn: '30d'
+                            expiresIn: config.patientSessionMaxSeconds
                         }
                     })
             })

@@ -10,6 +10,8 @@ Object.defineProperty(exports, "ClinicalRecordsService", {
 });
 const _common = require("@nestjs/common");
 const _drizzleorm = require("drizzle-orm");
+const _pgcore = require("drizzle-orm/pg-core");
+const _nanoid = require("nanoid");
 const _client = require("../../db/client");
 const _schema = require("../../db/schema");
 const _appexception = require("../../common/errors/app-exception");
@@ -37,6 +39,8 @@ function _ts_param(paramIndex, decorator) {
         decorator(target, key, paramIndex);
     };
 }
+const nanoidRef = (0, _nanoid.customAlphabet)('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ', 6);
+/** The clinician who reviewed a result, joined separately from the one who ordered it */ const reviewers = (0, _pgcore.alias)(_schema.providers, 'reviewers');
 let ClinicalRecordsService = class ClinicalRecordsService {
     async createEncounter(input) {
         const [encounter] = await this.db.insert(_schema.encounters).values(input).returning();
@@ -108,16 +112,28 @@ let ClinicalRecordsService = class ClinicalRecordsService {
     async addPrescription(encounterId, input) {
         const [prescription] = await this.db.insert(_schema.prescriptions).values({
             encounterId,
-            ...input
+            ...input,
+            reference: `LC-RX-${nanoidRef()}`
         }).returning();
         return prescription;
     }
     async addReferral(encounterId, input) {
         const [referral] = await this.db.insert(_schema.referrals).values({
             encounterId,
-            ...input
+            ...input,
+            reference: `LC-REF-${nanoidRef()}`
         }).returning();
         return referral;
+    }
+    /** Moves a prescription on, e.g. once it's sent to the pharmacy or dispensed */ async updatePrescription(id, input) {
+        const [updated] = await this.db.update(_schema.prescriptions).set(input).where((0, _drizzleorm.eq)(_schema.prescriptions.id, id)).returning();
+        if (!updated) throw new _appexception.NotFoundAppException('Prescription');
+        return updated;
+    }
+    /** Records what's happened with a referral and what the patient should do next */ async updateReferral(id, input) {
+        const [updated] = await this.db.update(_schema.referrals).set(input).where((0, _drizzleorm.eq)(_schema.referrals.id, id)).returning();
+        if (!updated) throw new _appexception.NotFoundAppException('Referral');
+        return updated;
     }
     async addDiagnosticOrder(encounterId, input) {
         const [order] = await this.db.insert(_schema.diagnosticOrders).values({
@@ -191,37 +207,64 @@ let ClinicalRecordsService = class ClinicalRecordsService {
             providerName: _schema.providers.displayName
         }).from(_schema.carePlans).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.carePlans.encounterId, _schema.encounters.id)).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.encounters.providerId, _schema.providers.id)).where((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId)).orderBy((0, _drizzleorm.desc)(_schema.carePlans.createdAt));
     }
-    async listPrescriptionsForPatient(patientId) {
+    /** The patient's prescriptions, newest first; with `id`, just that one */ async listPrescriptionsForPatient(patientId, id) {
         return this.db.select({
             id: _schema.prescriptions.id,
             encounterId: _schema.prescriptions.encounterId,
+            reference: _schema.prescriptions.reference,
+            status: _schema.prescriptions.status,
             medicationName: _schema.prescriptions.medicationName,
             instructions: _schema.prescriptions.instructions,
+            pharmacy: _schema.prescriptions.pharmacy,
             createdAt: _schema.prescriptions.createdAt,
             prescribedByName: _schema.providers.displayName
-        }).from(_schema.prescriptions).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.prescriptions.encounterId, _schema.encounters.id)).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.prescriptions.prescribedByProviderId, _schema.providers.id)).where((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId)).orderBy((0, _drizzleorm.desc)(_schema.prescriptions.createdAt));
+        }).from(_schema.prescriptions).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.prescriptions.encounterId, _schema.encounters.id)).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.prescriptions.prescribedByProviderId, _schema.providers.id)).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId), id ? (0, _drizzleorm.eq)(_schema.prescriptions.id, id) : undefined)).orderBy((0, _drizzleorm.desc)(_schema.prescriptions.createdAt));
     }
-    async listReferralsForPatient(patientId) {
+    async getPrescriptionForPatient(patientId, id) {
+        const [prescription] = await this.listPrescriptionsForPatient(patientId, id);
+        if (!prescription) throw new _appexception.NotFoundAppException('Prescription');
+        return prescription;
+    }
+    /** The patient's referrals, newest first; with `id`, just that one */ async listReferralsForPatient(patientId, id) {
         return this.db.select({
             id: _schema.referrals.id,
             encounterId: _schema.referrals.encounterId,
+            reference: _schema.referrals.reference,
+            status: _schema.referrals.status,
+            specialty: _schema.referrals.specialty,
             reason: _schema.referrals.reason,
             referredToDescription: _schema.referrals.referredToDescription,
+            nextStep: _schema.referrals.nextStep,
             createdAt: _schema.referrals.createdAt,
             referredByName: _schema.providers.displayName
-        }).from(_schema.referrals).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.referrals.encounterId, _schema.encounters.id)).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.referrals.referredByProviderId, _schema.providers.id)).where((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId)).orderBy((0, _drizzleorm.desc)(_schema.referrals.createdAt));
+        }).from(_schema.referrals).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.referrals.encounterId, _schema.encounters.id)).innerJoin(_schema.providers, (0, _drizzleorm.eq)(_schema.referrals.referredByProviderId, _schema.providers.id)).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId), id ? (0, _drizzleorm.eq)(_schema.referrals.id, id) : undefined)).orderBy((0, _drizzleorm.desc)(_schema.referrals.createdAt));
     }
-    async listDiagnosticResultsForPatient(patientId) {
+    async getReferralForPatient(patientId, id) {
+        const [referral] = await this.listReferralsForPatient(patientId, id);
+        if (!referral) throw new _appexception.NotFoundAppException('Referral');
+        return referral;
+    }
+    /**
+   * Results a clinician has reviewed, newest first; with `id`, just that one. A result still
+   * awaiting review is never shown to the patient.
+   */ async listDiagnosticResultsForPatient(patientId, id) {
         return this.db.select({
             id: _schema.diagnosticResults.id,
             diagnosticOrderId: _schema.diagnosticResults.diagnosticOrderId,
+            encounterId: _schema.diagnosticOrders.encounterId,
             testName: _schema.diagnosticOrders.testName,
             originatingProviderName: _schema.diagnosticResults.originatingProviderName,
             reviewStatus: _schema.diagnosticResults.reviewStatus,
             reviewedAt: _schema.diagnosticResults.reviewedAt,
+            reviewedByName: reviewers.displayName,
             resultSummary: _schema.diagnosticResults.resultSummary,
             receivedAt: _schema.diagnosticResults.receivedAt
-        }).from(_schema.diagnosticResults).innerJoin(_schema.diagnosticOrders, (0, _drizzleorm.eq)(_schema.diagnosticResults.diagnosticOrderId, _schema.diagnosticOrders.id)).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.diagnosticOrders.encounterId, _schema.encounters.id)).where((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId)).orderBy((0, _drizzleorm.desc)(_schema.diagnosticResults.receivedAt));
+        }).from(_schema.diagnosticResults).innerJoin(_schema.diagnosticOrders, (0, _drizzleorm.eq)(_schema.diagnosticResults.diagnosticOrderId, _schema.diagnosticOrders.id)).innerJoin(_schema.encounters, (0, _drizzleorm.eq)(_schema.diagnosticOrders.encounterId, _schema.encounters.id)).leftJoin(reviewers, (0, _drizzleorm.eq)(_schema.diagnosticResults.reviewedByProviderId, reviewers.id)).where((0, _drizzleorm.and)((0, _drizzleorm.eq)(_schema.encounters.patientId, patientId), (0, _drizzleorm.eq)(_schema.diagnosticResults.reviewStatus, 'reviewed'), id ? (0, _drizzleorm.eq)(_schema.diagnosticResults.id, id) : undefined)).orderBy((0, _drizzleorm.desc)(_schema.diagnosticResults.receivedAt));
+    }
+    async getDiagnosticResultForPatient(patientId, id) {
+        const [result] = await this.listDiagnosticResultsForPatient(patientId, id);
+        if (!result) throw new _appexception.NotFoundAppException('Result');
+        return result;
     }
     async getConsolidatedRecordsForPatient(patientId) {
         const [encs, plans, rxs, refs, results] = await Promise.all([

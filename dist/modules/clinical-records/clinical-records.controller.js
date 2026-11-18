@@ -58,8 +58,14 @@ let ClinicalRecordsController = class ClinicalRecordsController {
     addPrescription(encounterId, body) {
         return this.records.addPrescription(encounterId, body);
     }
+    updatePrescription(id, body) {
+        return this.records.updatePrescription(id, body);
+    }
     addReferral(encounterId, body) {
         return this.records.addReferral(encounterId, body);
+    }
+    updateReferral(id, body) {
+        return this.records.updateReferral(id, body);
     }
     addDiagnosticOrder(encounterId, body) {
         return this.records.addDiagnosticOrder(encounterId, body);
@@ -148,6 +154,17 @@ _ts_decorate([
     _ts_metadata("design:returntype", void 0)
 ], ClinicalRecordsController.prototype, "addPrescription", null);
 _ts_decorate([
+    (0, _common.Patch)('prescriptions/:id'),
+    _ts_param(0, (0, _common.Param)('id', _common.ParseUUIDPipe)),
+    _ts_param(1, (0, _common.Body)()),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        String,
+        typeof _clinicalrecordsdto.UpdatePrescriptionDto === "undefined" ? Object : _clinicalrecordsdto.UpdatePrescriptionDto
+    ]),
+    _ts_metadata("design:returntype", void 0)
+], ClinicalRecordsController.prototype, "updatePrescription", null);
+_ts_decorate([
     (0, _common.Post)('encounters/:id/referrals'),
     _ts_param(0, (0, _common.Param)('id', _common.ParseUUIDPipe)),
     _ts_param(1, (0, _common.Body)()),
@@ -158,6 +175,17 @@ _ts_decorate([
     ]),
     _ts_metadata("design:returntype", void 0)
 ], ClinicalRecordsController.prototype, "addReferral", null);
+_ts_decorate([
+    (0, _common.Patch)('referrals/:id'),
+    _ts_param(0, (0, _common.Param)('id', _common.ParseUUIDPipe)),
+    _ts_param(1, (0, _common.Body)()),
+    _ts_metadata("design:type", Function),
+    _ts_metadata("design:paramtypes", [
+        String,
+        typeof _clinicalrecordsdto.UpdateReferralDto === "undefined" ? Object : _clinicalrecordsdto.UpdateReferralDto
+    ]),
+    _ts_metadata("design:returntype", void 0)
+], ClinicalRecordsController.prototype, "updateReferral", null);
 _ts_decorate([
     (0, _common.Post)('encounters/:id/diagnostic-orders'),
     _ts_param(0, (0, _common.Param)('id', _common.ParseUUIDPipe)),

@@ -50,6 +50,7 @@ const _gpmodule = require("./modules/gp/gp.module");
 const _caremodule = require("./modules/care/care.module");
 const _wellbeingmodule = require("./modules/wellbeing/wellbeing.module");
 const _shopmodule = require("./modules/shop/shop.module");
+const _labtestsmodule = require("./modules/lab-tests/lab-tests.module");
 const _insurancemodule = require("./modules/insurance/insurance.module");
 const _visitsmodule = require("./modules/visits/visits.module");
 function _ts_decorate(decorators, target, key, desc) {
@@ -137,6 +138,7 @@ AppModule = _ts_decorate([
             _caremodule.CareModule,
             _wellbeingmodule.WellbeingModule,
             _shopmodule.ShopModule,
+            _labtestsmodule.LabTestsModule,
             _insurancemodule.InsuranceModule,
             _visitsmodule.VisitsModule,
             // --- Operations console (blueprint §2.3 — Lifecome-admin) ---
