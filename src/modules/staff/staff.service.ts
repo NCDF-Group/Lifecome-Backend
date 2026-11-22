@@ -28,7 +28,7 @@ import {
 export type StaffAccount = typeof staffAccounts.$inferSelect;
 export type StaffSummary = Omit<StaffAccount, 'passwordHash'>;
 
-const STAFF_INVITATION_TTL_MS = 2 * 60 * 1000;
+const STAFF_INVITATION_TTL_MS = 3 * 60 * 1000;
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -96,7 +96,7 @@ export class StaffService {
   }
 
   /**
-   * Creates a pending staff account and a two-minute, one-time password-setup link. The temporary
+   * Creates a pending staff account and a three-minute, one-time password-setup link. The temporary
    * password is returned only in this response for the master admin to share out of band; it is
    * never emailed or stored in plaintext. A staff member cannot sign in until the link is accepted.
    */
@@ -298,7 +298,7 @@ export class StaffService {
         bodyHtml: `
           <p style="margin:0 0 16px 0;">Hi ${escapeHtml(account.fullName)},</p>
           <p style="margin:0 0 16px 0;">You were invited to LifeCome Live as <strong>${escapeHtml(account.role)}</strong>.</p>
-          <p style="margin:0 0 16px 0;">Use the link below within 2 minutes to create your password. Your temporary password is not included in this email.</p>
+          <p style="margin:0 0 16px 0;">Use the link below within 3 minutes to create your password. Your temporary password is not included in this email.</p>
           <p style="margin:0 0 16px 0;"><a href="${escapeHtml(inviteUrl)}">Set your password</a></p>
           <p style="margin:0;">After setting your password, sign in with this email address and the password you created.</p>
         `,

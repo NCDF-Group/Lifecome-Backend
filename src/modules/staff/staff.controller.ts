@@ -75,7 +75,7 @@ export class StaffController {
     return this.staff.create(staff.sub, body);
   }
 
-  /** Creates a pending staff account, a two-minute password-setup link, and a one-time temporary password. */
+  /** Creates a pending staff account, a three-minute password-setup link, and a one-time temporary password. */
   @Roles('platform_administrator')
   @Post('invitations')
   createInvitation(

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { nanoid } from 'nanoid';
 import { LoggerModule } from 'nestjs-pino';
+import { stdSerializers } from 'pino';
 
 import { CommonAuthModule } from './common/auth/common-auth.module';
 import { ConfigModule } from './common/config/config.module';
@@ -59,6 +60,23 @@ import { VisitsModule } from './modules/visits/visits.module';
       useFactory: (config: AppConfigService) => ({
         pinoHttp: {
           level: config.logLevel,
+          serializers: {
+            req: (request) => {
+              const serialized = stdSerializers.req(request);
+              const isInviteRequest = /\/admin\/auth\/invites\/[^/?]+/.test(serialized.url);
+              return {
+                ...serialized,
+                // Invite URLs carry a bearer token. Keep the route useful in logs while never
+                // persisting that token in request logs.
+                url: isInviteRequest
+                  ? serialized.url.replace(/(\/admin\/auth\/invites\/)[^/?]+/g, '$1[redacted]')
+                  : serialized.url,
+                params: isInviteRequest && serialized.params?.token
+                  ? { ...serialized.params, token: '[redacted]' }
+                  : serialized.params,
+              };
+            },
+          },
           // Reuses an inbound correlation id if the caller sent one, otherwise mints one — the
           // same id is then echoed back by CorrelationIdMiddleware (blueprint §7.1).
           genReqId: (req: { headers: Record<string, string | string[] | undefined> }) => {

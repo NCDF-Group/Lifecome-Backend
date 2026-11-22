@@ -200,7 +200,7 @@ surface rather than the patient-facing endpoints above:
 - **Staff onboarding:** the master admin can use `POST /admin/staff/invitations` to assign a role and
   create a pending staff account. The response includes a temporary password (the admin may supply
   one or let the API generate it) and a password-setup link; the password is returned only in that
-  response and is never emailed. The invitation link expires after **2 minutes**. The staff member
+  response and is never emailed. The invitation link expires after **3 minutes**. The staff member
   opens `GET /admin/auth/invites/:token`, enters and confirms a new password, and submits it to
   `POST /admin/auth/invites/:token/accept`. Only then does the account become active and allow
   sign-in through `/admin/auth/login`. If the link expires, the master can call
