@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 
 import { paginate, type PaginatedResult } from '../../common/dto/pagination.dto';
 import { DRIZZLE, type Database } from '../../db/client';
@@ -31,8 +31,12 @@ export class EligibilityService {
     private readonly audit: AuditService,
   ) {}
 
-  async check(membershipId: string, clinicalServiceCode: string): Promise<EligibilityCheck> {
-    const [membership] = await this.db.select().from(memberships).where(eq(memberships.id, membershipId));
+  /** Checks cover under one of this patient's own memberships; anyone else's looks like it doesn't exist. */
+  async check(patientId: string, membershipId: string, clinicalServiceCode: string): Promise<EligibilityCheck> {
+    const [membership] = await this.db
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.id, membershipId), eq(memberships.patientId, patientId)));
     if (!membership) throw new NotFoundAppException('Membership');
 
     const [payer] = await this.db.select().from(payers).where(eq(payers.id, membership.payerId));

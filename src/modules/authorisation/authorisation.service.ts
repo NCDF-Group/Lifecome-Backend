@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { DRIZZLE, type Database } from '../../db/client';
-import { authorisations, eligibilityChecks, memberships, payers } from '../../db/schema';
+import { appointments, authorisations, eligibilityChecks, memberships, payers } from '../../db/schema';
 import { NotFoundAppException } from '../../common/errors/app-exception';
 import { AuditService } from '../audit/audit.service';
 import { PayerAdapterRegistry } from '../payer/adapters/payer-adapter.registry';
@@ -23,15 +23,27 @@ export class AuthorisationService {
     private readonly audit: AuditService,
   ) {}
 
-  async request(input: RequestAuthorisationDto): Promise<Authorisation> {
-    const [eligibilityCheck] = await this.db
-      .select()
+  /**
+   * Asks the patient's health plan to authorise a visit. The eligibility check (through its
+   * membership) and the appointment must both be the patient's own; anyone else's look missing.
+   */
+  async request(patientId: string, input: RequestAuthorisationDto): Promise<Authorisation> {
+    const [owned] = await this.db
+      .select({ eligibilityCheck: eligibilityChecks, membership: memberships })
       .from(eligibilityChecks)
-      .where(eq(eligibilityChecks.id, input.eligibilityCheckId));
-    if (!eligibilityCheck) throw new NotFoundAppException('Eligibility check');
+      .innerJoin(memberships, eq(eligibilityChecks.membershipId, memberships.id))
+      .where(and(eq(eligibilityChecks.id, input.eligibilityCheckId), eq(memberships.patientId, patientId)));
+    if (!owned) throw new NotFoundAppException('Eligibility check');
+    const { membership } = owned;
 
-    const [membership] = await this.db.select().from(memberships).where(eq(memberships.id, eligibilityCheck.membershipId));
+    const [appointment] = await this.db
+      .select({ id: appointments.id })
+      .from(appointments)
+      .where(and(eq(appointments.id, input.appointmentId), eq(appointments.patientId, patientId)));
+    if (!appointment) throw new NotFoundAppException('Appointment');
+
     const [payer] = await this.db.select().from(payers).where(eq(payers.id, membership.payerId));
+    if (!payer) throw new NotFoundAppException('Payer');
 
     const adapter = this.registry.get(payer.code);
     const result = await adapter.requestAuthorisation({
@@ -66,10 +78,16 @@ export class AuthorisationService {
     return authorisation;
   }
 
-  /** Re-polls the payer for a pending authorisation and persists any change in status. */
-  async refreshStatus(authorisationId: string): Promise<Authorisation> {
-    const [authorisation] = await this.db.select().from(authorisations).where(eq(authorisations.id, authorisationId));
-    if (!authorisation) throw new NotFoundAppException('Authorisation');
+  /** Re-polls the payer for one of this patient's pending authorisations and saves any change. */
+  async refreshStatus(patientId: string, authorisationId: string): Promise<Authorisation> {
+    const [owned] = await this.db
+      .select({ authorisation: authorisations })
+      .from(authorisations)
+      .innerJoin(eligibilityChecks, eq(authorisations.eligibilityCheckId, eligibilityChecks.id))
+      .innerJoin(memberships, eq(eligibilityChecks.membershipId, memberships.id))
+      .where(and(eq(authorisations.id, authorisationId), eq(memberships.patientId, patientId)));
+    if (!owned) throw new NotFoundAppException('Authorisation');
+    const { authorisation } = owned;
     if (authorisation.status !== 'pending' || !authorisation.payerReference) {
       return authorisation;
     }

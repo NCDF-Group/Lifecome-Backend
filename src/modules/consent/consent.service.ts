@@ -22,11 +22,12 @@ export class ConsentService {
     return record;
   }
 
-  async revoke(id: string): Promise<ConsentRecord> {
+  /** Revokes a consent record; with `patientId`, only one of that patient's own records. */
+  async revoke(id: string, patientId?: string): Promise<ConsentRecord> {
     const [updated] = await this.db
       .update(consentRecords)
       .set({ revokedAt: new Date() })
-      .where(eq(consentRecords.id, id))
+      .where(patientId ? and(eq(consentRecords.id, id), eq(consentRecords.patientId, patientId)) : eq(consentRecords.id, id))
       .returning();
     if (!updated) throw new NotFoundAppException('Consent record');
     return updated;

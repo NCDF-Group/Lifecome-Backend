@@ -7,7 +7,12 @@ import { ConsultationService } from '../consultation/consultation.service';
 import type { DailyJoinCredentials } from '../consultation/daily-call.provider';
 import { TransitionConsultationDto } from '../consultation/dto/consultation.dto';
 import { ClinicianService } from './clinician.service';
-import { ClinicianAppointmentsQueryDto, ClinicianCreateSlotDto } from './dto/clinician.dto';
+import {
+  ClinicianAppointmentsQueryDto,
+  ClinicianCreateSlotDto,
+  ClinicianCreateSlotsDto,
+  ClinicianPatientsQueryDto,
+} from './dto/clinician.dto';
 
 /** `/clinician` - the doctor's own workspace in the operations console. Clinician accounts only. */
 @ApiTags('clinician')
@@ -77,6 +82,24 @@ export class ClinicianController {
   @Post('availability')
   addSlot(@CurrentStaff() staff: StaffTokenPayload, @Body() body: ClinicianCreateSlotDto) {
     return this.clinician.createSlot(staff.sub, body);
+  }
+
+  /** Several times at once; all are saved or none are. */
+  @Post('availability/batch')
+  addSlots(@CurrentStaff() staff: StaffTokenPayload, @Body() body: ClinicianCreateSlotsDto) {
+    return this.clinician.createSlots(staff.sub, body);
+  }
+
+  /** Active clinics, for offering in-person times. */
+  @Get('clinics')
+  clinics(@CurrentStaff() staff: StaffTokenPayload) {
+    return this.clinician.listClinics(staff.sub);
+  }
+
+  /** Patients an administrator has assigned to this clinician. */
+  @Get('patients')
+  patients(@CurrentStaff() staff: StaffTokenPayload, @Query() query: ClinicianPatientsQueryDto) {
+    return this.clinician.listPatients(staff.sub, query);
   }
 
   @Delete('availability/:id')

@@ -1,10 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
+import { JwtAuthGuard, Roles, RolesGuard } from '../../common/auth/common-auth.module';
 import { CareCoordinationService, type CareTask } from './care-coordination.service';
 import { CreateCareTaskDto } from './dto/care-coordination.dto';
 
+/** Care tasks between the people looking after a patient. Staff only: patients never reach these. */
 @ApiTags('care-coordination')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('platform_administrator', 'clinical_administrator')
 @Controller('care-tasks')
 export class CareCoordinationController {
   constructor(private readonly careCoordination: CareCoordinationService) {}

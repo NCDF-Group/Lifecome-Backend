@@ -30,6 +30,8 @@ import { IdentityModule } from './modules/identity/identity.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PatientModule } from './modules/patient/patient.module';
+import { PatientCallsModule } from './modules/patient-calls/patient-calls.module';
+import { CareTeamModule } from './modules/care-team/care-team.module';
 import { PatientNotificationsModule } from './modules/patient-notifications/patient-notifications.module';
 import { PatientPreferencesModule } from './modules/patient-preferences/patient-preferences.module';
 import { PayerModule } from './modules/payer/payer.module';
@@ -96,6 +98,8 @@ import { VisitsModule } from './modules/visits/visits.module';
     BookingModule,
     PaymentModule,
     ConsultationModule,
+    PatientCallsModule,
+    CareTeamModule,
     ClinicalRecordsModule,
     ClinicianModule,
     CareCoordinationModule,

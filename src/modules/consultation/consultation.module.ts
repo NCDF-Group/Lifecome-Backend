@@ -9,6 +9,6 @@ import { DailyCallProvider } from './daily-call.provider';
   imports: [BookingModule],
   controllers: [ConsultationController],
   providers: [ConsultationService, DailyCallProvider],
-  exports: [ConsultationService],
+  exports: [ConsultationService, DailyCallProvider],
 })
 export class ConsultationModule {}

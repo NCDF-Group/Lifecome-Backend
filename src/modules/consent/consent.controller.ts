@@ -1,7 +1,14 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
-import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
+import {
+  CurrentPatientAccount,
+  JwtAuthGuard,
+  PatientAuthGuard,
+  Roles,
+  RolesGuard,
+  type PatientAccountToken,
+} from '../../common/auth/common-auth.module';
 import { PatientService } from '../patient/patient.service';
 import { ConsentService, type ConsentRecord } from './consent.service';
 import { GrantConsentDto, GrantMyConsentDto } from './dto/consent.dto';
@@ -14,16 +21,24 @@ export class ConsentController {
     private readonly patients: PatientService,
   ) {}
 
+  // ---- Staff -----------------------------------------------------------------------------------
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('platform_administrator', 'clinical_administrator')
   @Post()
   grant(@Body() body: GrantConsentDto): Promise<ConsentRecord> {
     return this.consent.grant(body);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('platform_administrator', 'clinical_administrator')
   @Post(':id/revoke')
   revoke(@Param('id', ParseUUIDPipe) id: string): Promise<ConsentRecord> {
     return this.consent.revoke(id);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('platform_administrator', 'clinical_administrator', 'support_agent')
   @Get('patients/:patientId')
   list(@Param('patientId', ParseUUIDPipe) patientId: string): Promise<ConsentRecord[]> {
     return this.consent.list(patientId);
@@ -54,7 +69,7 @@ export class ConsentController {
     @CurrentPatientAccount() account: PatientAccountToken,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ConsentRecord> {
-    await this.patients.requireProfile(account.sub);
-    return this.consent.revoke(id);
+    const patient = await this.patients.requireProfile(account.sub);
+    return this.consent.revoke(id, patient.id);
   }
 }

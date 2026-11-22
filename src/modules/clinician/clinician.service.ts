@@ -1,11 +1,28 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, getTableColumns, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, ilike, lt, or, sql } from 'drizzle-orm';
 
 import { paginate, type PaginatedResult } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { DRIZZLE, type Database } from '../../db/client';
-import { appointments, availabilitySlots, clinicalServices, patients, providers, staffAccounts } from '../../db/schema';
-import type { ClinicianAppointmentsQueryDto, ClinicianCreateSlotDto } from './dto/clinician.dto';
+import {
+  appointments,
+  availabilitySlots,
+  clinicalServices,
+  operatingClinics,
+  patientPractitioners,
+  patients,
+  providers,
+  staffAccounts,
+  userAccounts,
+} from '../../db/schema';
+import type {
+  ClinicianAppointmentsQueryDto,
+  ClinicianCreateSlotDto,
+  ClinicianCreateSlotsDto,
+  ClinicianPatientsQueryDto,
+} from './dto/clinician.dto';
+
+const MINUTE_MS = 60_000;
 
 export type ClinicianAppointmentRow = typeof appointments.$inferSelect & {
   patientName: string;
@@ -111,23 +128,130 @@ export class ClinicianService {
   async listSlots(staffId: string) {
     const providerId = await this.providerIdFor(staffId);
     return this.db
-      .select()
+      .select({ ...getTableColumns(availabilitySlots), clinicName: operatingClinics.name })
       .from(availabilitySlots)
+      .leftJoin(operatingClinics, eq(availabilitySlots.clinicId, operatingClinics.id))
       .where(and(eq(availabilitySlots.providerId, providerId), gte(availabilitySlots.startsAt, new Date())))
       .orderBy(asc(availabilitySlots.startsAt));
   }
 
   async createSlot(staffId: string, input: ClinicianCreateSlotDto) {
+    const [slot] = await this.createSlots(staffId, { ...input, startsAt: [input.startsAt] });
+    return slot;
+  }
+
+  /**
+   * Adds bookable times. All or nothing: a time in the past, two times that overlap each other, or a
+   * time overlapping one already offered refuses the whole set, so nothing is half-saved.
+   */
+  async createSlots(staffId: string, input: ClinicianCreateSlotsDto) {
     const providerId = await this.providerIdFor(staffId);
-    const startsAt = new Date(input.startsAt);
-    if (startsAt.getTime() <= Date.now()) {
+    if (input.clinicId) await this.requireActiveClinic(input.clinicId);
+
+    const durationMs = input.durationMinutes * MINUTE_MS;
+    const starts = [...new Set(input.startsAt)].map((value) => new Date(value)).sort((a, b) => a.getTime() - b.getTime());
+    if (starts[0].getTime() <= Date.now()) {
       throw new AppException('SLOT_IN_PAST', 'Choose a time in the future.', HttpStatus.BAD_REQUEST);
     }
-    const [slot] = await this.db
+    for (let index = 1; index < starts.length; index += 1) {
+      if (starts[index].getTime() < starts[index - 1].getTime() + durationMs) {
+        throw new AppException('SLOT_OVERLAP', 'These times overlap each other.', HttpStatus.BAD_REQUEST);
+      }
+    }
+
+    // Times already offered that could overlap: slots are at most 4 hours long
+    const lastEnd = new Date(starts[starts.length - 1].getTime() + durationMs);
+    const existing = await this.db
+      .select({ startsAt: availabilitySlots.startsAt, durationMinutes: availabilitySlots.durationMinutes })
+      .from(availabilitySlots)
+      .where(
+        and(
+          eq(availabilitySlots.providerId, providerId),
+          lt(availabilitySlots.startsAt, lastEnd),
+          gt(availabilitySlots.startsAt, new Date(starts[0].getTime() - 240 * MINUTE_MS)),
+        ),
+      );
+    const clash = starts.some((start) =>
+      existing.some((slot) => {
+        const slotEnd = slot.startsAt.getTime() + slot.durationMinutes * MINUTE_MS;
+        return start.getTime() < slotEnd && slot.startsAt.getTime() < start.getTime() + durationMs;
+      }),
+    );
+    if (clash) {
+      throw new AppException(
+        'SLOT_OVERLAP',
+        'One of these times overlaps a time you already offer. Remove it or choose another time.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    return this.db
       .insert(availabilitySlots)
-      .values({ providerId, startsAt, durationMinutes: input.durationMinutes })
+      .values(starts.map((startsAt) => ({ providerId, startsAt, durationMinutes: input.durationMinutes, clinicId: input.clinicId ?? null })))
       .returning();
-    return slot;
+  }
+
+  /** The clinics a clinician can offer in-person times at. */
+  async listClinics(staffId: string) {
+    await this.providerIdFor(staffId);
+    return this.db
+      .select({
+        id: operatingClinics.id,
+        name: operatingClinics.name,
+        city: operatingClinics.city,
+        address: operatingClinics.address,
+        postcode: operatingClinics.postcode,
+      })
+      .from(operatingClinics)
+      .where(eq(operatingClinics.isActive, true))
+      .orderBy(asc(operatingClinics.name));
+  }
+
+  /** The patients an administrator has assigned to this clinician. */
+  async listPatients(staffId: string, query: ClinicianPatientsQueryDto) {
+    const providerId = await this.providerIdFor(staffId);
+    const conditions = [eq(patientPractitioners.providerId, providerId)];
+    if (query.search) {
+      const term = `%${query.search}%`;
+      const match = or(ilike(patients.firstName, term), ilike(patients.lastName, term), ilike(userAccounts.email, term));
+      if (match) conditions.push(match);
+    }
+    const where = and(...conditions);
+
+    const [{ total }] = await this.db
+      .select({ total: count() })
+      .from(patientPractitioners)
+      .innerJoin(patients, eq(patientPractitioners.patientId, patients.id))
+      .innerJoin(userAccounts, eq(patients.userAccountId, userAccounts.id))
+      .where(where);
+    const items = await this.db
+      .select({
+        id: patients.id,
+        firstName: patients.firstName,
+        lastName: patients.lastName,
+        dateOfBirth: patients.dateOfBirth,
+        sex: patients.sex,
+        city: patients.city,
+        email: userAccounts.email,
+        phoneNumber: userAccounts.phoneNumber,
+        assignedAt: patientPractitioners.assignedAt,
+      })
+      .from(patientPractitioners)
+      .innerJoin(patients, eq(patientPractitioners.patientId, patients.id))
+      .innerJoin(userAccounts, eq(patients.userAccountId, userAccounts.id))
+      .where(where)
+      .orderBy(asc(patients.firstName), asc(patients.lastName))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
+    return paginate(items, total, query.page, query.pageSize);
+  }
+
+  private async requireActiveClinic(clinicId: string): Promise<void> {
+    const [clinic] = await this.db
+      .select({ id: operatingClinics.id })
+      .from(operatingClinics)
+      .where(and(eq(operatingClinics.id, clinicId), eq(operatingClinics.isActive, true)));
+    if (!clinic) throw new NotFoundAppException('Clinic');
   }
 
   /** Only a clinician's own, still-unbooked slots can be removed. */
