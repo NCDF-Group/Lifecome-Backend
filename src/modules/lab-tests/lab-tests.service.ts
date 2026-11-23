@@ -10,6 +10,7 @@ import { assertTransition, type TransitionMap } from '../../common/errors/assert
 import { DRIZZLE, type Database } from '../../db/client';
 import { operatingClinics, patients, staffAccounts, testCheckPrices, testOrders, testResults, userAccounts } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
+import { PatientNotificationsService, notificationWhen } from '../patient-notifications/patient-notifications.service';
 import { PatientService } from '../patient/patient.service';
 import { StripeService, paymentIntentIdOf, receiptUrlOf } from '../shop/stripe.service';
 import {
@@ -92,6 +93,7 @@ export class LabTestsService {
     private readonly audit: AuditService,
     private readonly stripe: StripeService,
     private readonly config: AppConfigService,
+    private readonly notifications: PatientNotificationsService,
   ) {}
 
   // --- Price list ---
@@ -323,6 +325,38 @@ export class LabTestsService {
     return this.audit.record({ actorType: 'staff', actorId: staffId, action: 'admin_action', resourceType: 'test_order', resourceId, metadata });
   }
 
+  /**
+   * Tells the patient, in their notifications, that their test has moved on. Never names the test or
+   * the result: a notification can show on a shared screen, so it only says there's an update to see.
+   */
+  private async notifyPatient(order: TestOrder, update: 'arranged' | 'moved' | 'sample_collected' | 'repeat_sample_needed' | 'cancelled' | 'result_ready') {
+    const at = order.appointmentAt ? notificationWhen(order.appointmentAt) : null;
+    type Message = { kind: 'booking' | 'record'; body: string; highlights: string[] } | null;
+    const messages: Record<typeof update, Message> = {
+      arranged: at
+        ? { kind: 'booking', body: `Your test appointment is arranged for ${at.when}.`, highlights: [at.day] }
+        : { kind: 'booking', body: "Your test has been arranged. We'll be in touch with the appointment details.", highlights: [] },
+      moved: at
+        ? { kind: 'booking', body: `Your test appointment has moved to ${at.when}.`, highlights: [at.day] }
+        : null,
+      sample_collected: { kind: 'record', body: "We've received your sample. We'll let you know as soon as your result is ready.", highlights: [] },
+      repeat_sample_needed: { kind: 'record', body: "We need another sample to complete your test. We'll be in touch to arrange it.", highlights: [] },
+      cancelled: { kind: 'booking', body: 'Your test has been cancelled.', highlights: [] },
+      result_ready: { kind: 'record', body: 'Your test result has been reviewed by a clinician and is ready to view.', highlights: [] },
+    };
+    const message = messages[update];
+    if (!message) return;
+    await this.notifications.notify({
+      patientId: order.patientId,
+      kind: message.kind,
+      body: message.body,
+      highlights: message.highlights,
+      actionLabel: update === 'result_ready' ? 'View result' : 'View test',
+      actionTarget: 'test',
+      actionRef: order.id,
+    });
+  }
+
   async adminListOrders(query: ListTestOrdersQueryDto) {
     const conditions: SQL[] = [];
     if (query.status) conditions.push(eq(testOrders.status, query.status));
@@ -370,6 +404,7 @@ export class LabTestsService {
       })
       .returning();
     await this.record(staffId, order.id, { event: 'created', checkType: order.checkType });
+    await this.notifyPatient(order, 'arranged');
     return order;
   }
 
@@ -401,6 +436,13 @@ export class LabTestsService {
       throw new AppException('TEST_CHANGED', 'Someone else updated this test. Reload it and try again.', HttpStatus.CONFLICT);
     }
     await this.record(staffId, id, { from: order.status, to: input.status ?? order.status });
+
+    // The laboratory and review stages show in "My tests" but aren't worth a notification each
+    const moved = Boolean(input.appointmentAt) && order.appointmentAt?.getTime() !== updated.appointmentAt?.getTime();
+    if (input.status === 'appointment_arranged') await this.notifyPatient(updated, 'arranged');
+    else if (input.status === 'sample_collected' || input.status === 'repeat_sample_needed' || input.status === 'cancelled') {
+      await this.notifyPatient(updated, input.status);
+    } else if (moved && updated.status === 'appointment_arranged') await this.notifyPatient(updated, 'moved');
     return updated;
   }
 
@@ -413,7 +455,7 @@ export class LabTestsService {
     const [reviewer] = await this.db.select({ name: staffAccounts.fullName }).from(staffAccounts).where(eq(staffAccounts.id, staffId));
     const now = new Date();
 
-    return this.db.transaction(async (tx) => {
+    const releasedOrder = await this.db.transaction(async (tx) => {
       const [released] = await tx
         .update(testOrders)
         .set({ status: 'results_available', resultsAvailableAt: now, delayNote: null, updatedAt: now })
@@ -429,5 +471,8 @@ export class LabTestsService {
       await this.record(staffId, id, { event: 'result_released', followUpRequired: input.followUpRequired });
       return { ...released, result };
     });
+    // Only once the result is committed, so the patient is never told about one they can't open
+    await this.notifyPatient(releasedOrder, 'result_ready');
+    return releasedOrder;
   }
 }

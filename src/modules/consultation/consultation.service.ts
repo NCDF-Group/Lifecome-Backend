@@ -4,8 +4,9 @@ import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 
 import { DRIZZLE, type Database } from '../../db/client';
-import { consultationSessions } from '../../db/schema';
+import { appointments, consultationSessions } from '../../db/schema';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
+import { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import { DailyCallProvider, type DailyJoinCredentials } from './daily-call.provider';
 
 export type ConsultationSession = typeof consultationSessions.$inferSelect;
@@ -36,6 +37,7 @@ const ALLOWED_TRANSITIONS: Record<ConsultationStatus, ConsultationStatus[]> = {
 export class ConsultationService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
+    private readonly notifications: PatientNotificationsService,
     @Optional() private readonly daily?: DailyCallProvider,
   ) {}
 
@@ -70,6 +72,7 @@ export class ConsultationService {
     let session = await this.getOrCreateForAppointment(appointmentId);
     if (session.status === 'waiting') {
       session = await this.transition(appointmentId, 'clinician_joining');
+      await this.tellPatientClinicianIsReady(appointmentId, clinicianName);
     } else if (!['clinician_joining', 'connected', 'reconnecting', 'audio_fallback'].includes(session.status)) {
       throw new AppException(
         'CONSULTATION_NOT_READY',
@@ -78,6 +81,31 @@ export class ConsultationService {
       );
     }
     return this.createJoinCredentials(session, clinicianId, clinicianName);
+  }
+
+  /**
+   * The patient is usually already in the waiting room, but if they stepped away this puts a
+   * "Join now" in their notifications. A notification is a courtesy, so it never blocks the call.
+   */
+  private async tellPatientClinicianIsReady(appointmentId: string, clinicianName: string): Promise<void> {
+    try {
+      const [appointment] = await this.db
+        .select({ patientId: appointments.patientId })
+        .from(appointments)
+        .where(eq(appointments.id, appointmentId));
+      if (!appointment) return;
+      await this.notifications.notify({
+        patientId: appointment.patientId,
+        kind: 'call',
+        body: `${clinicianName} has started your video appointment and is ready for you.`,
+        highlights: [clinicianName],
+        actionLabel: 'Join now',
+        actionTarget: 'booking',
+        actionRef: appointmentId,
+      });
+    } catch {
+      // Never let a notification stop the clinician joining
+    }
   }
 
   /** Issue a short-lived room token after the clinician has started the consultation. */

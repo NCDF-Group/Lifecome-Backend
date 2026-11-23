@@ -7,6 +7,7 @@ import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { assertTransition, type TransitionMap } from '../../common/errors/assert-transition';
 import { AuditService } from '../audit/audit.service';
+import { PatientNotificationsService, notificationWhen } from '../patient-notifications/patient-notifications.service';
 import type {
   CreateCareVisitDto,
   ListCareArrangementsQueryDto,
@@ -50,6 +51,7 @@ export class CareOperationsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly audit: AuditService,
+    private readonly notifications: PatientNotificationsService,
   ) {}
 
   // ---- Arrangements --------------------------------------------------------------------------
@@ -145,6 +147,7 @@ export class CareOperationsService {
       })
       .returning();
     await this.recordChange(staffId, 'care_visit', visit.id, { event: 'created', arrangementId });
+    await this.notifyVisit(visit, 'booked');
     return visit;
   }
 
@@ -193,6 +196,12 @@ export class CareOperationsService {
       .where(eq(careVisits.id, id))
       .returning();
     await this.recordChange(staffId, 'care_visit', id, input);
+
+    if (input.status === 'cancelled') await this.notifyVisit(visit, 'cancelled');
+    else if (updated.status === 'scheduled') {
+      if (updated.scheduledStartsAt.getTime() !== visit.scheduledStartsAt.getTime()) await this.notifyVisit(updated, 'moved');
+      else if (updated.careWorkerName !== visit.careWorkerName) await this.notifyVisit(updated, 'new_carer');
+    }
     return updated;
   }
 
@@ -270,6 +279,26 @@ export class CareOperationsService {
     }
     await this.recordChange(staffId, 'care_urgent_report', id, input);
     return updated;
+  }
+
+  /** Tells the patient, in their notifications, about a change to a visit they're expecting. */
+  private async notifyVisit(visit: Visit, change: 'booked' | 'moved' | 'new_carer' | 'cancelled'): Promise<void> {
+    const { day, when } = notificationWhen(visit.scheduledStartsAt);
+    const carer = visit.careWorkerName;
+    const body = {
+      booked: `A care visit with ${carer} is booked for ${when}.`,
+      moved: `Your care visit with ${carer} has moved to ${when}.`,
+      new_carer: `Your care visit on ${when} will now be with ${carer}.`,
+      cancelled: `Your care visit on ${when} has been cancelled.`,
+    }[change];
+    await this.notifications.notify({
+      patientId: visit.patientId,
+      kind: 'booking',
+      body,
+      highlights: change === 'cancelled' ? [day] : [carer, day],
+      actionLabel: 'View visits',
+      actionTarget: 'care_visits',
+    });
   }
 
   private recordChange(staffId: string, resourceType: string, resourceId: string, change: object): Promise<void> {

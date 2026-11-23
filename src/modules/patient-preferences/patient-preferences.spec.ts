@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PatchMyPreferencesSchema } from './dto/patient-preferences.dto';
 import { EMAIL_CATEGORY, PATIENT_EMAIL_TEMPLATES, renderPatientEmail } from './patient-email.templates';
+import type { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import type { PatientEmailService } from './patient-email.service';
 import { RemindersService } from './reminders.service';
 
@@ -89,25 +90,45 @@ describe('visit reminders', () => {
   const rows = () => [
     [{ id: 'a-1', patientId: 'p-1', serviceCategory: 'wellbeing', startsAt }],
     [{ id: 'v-1', patientId: 'p-1', startsAt }],
-    [{ id: 't-1', patientId: 'p-2', startsAt }],
+    [
+      { id: 't-1', patientId: 'p-2', startsAt, notificationPreference: 'email' },
+      { id: 't-2', patientId: 'p-2', startsAt, notificationPreference: 'in_app' },
+    ],
   ];
   const logger = { error: vi.fn(), info: vi.fn() };
 
-  it('reminds each visit once, with the right page', async () => {
+  it('reminds each visit once, in-app and by email, with the right page', async () => {
     const send = vi.fn<PatientEmailService['send']>().mockResolvedValue(undefined);
+    const notify = vi.fn<PatientNotificationsService['notify']>().mockResolvedValue(undefined);
     const db = fakeDb([...rows(), ...rows()]);
-    const service = new RemindersService(db as never, {} as never, { send } as unknown as PatientEmailService, logger as never);
+    const service = new RemindersService(
+      db as never,
+      {} as never,
+      { send } as unknown as PatientEmailService,
+      { notify } as unknown as PatientNotificationsService,
+      logger as never,
+    );
 
-    expect(await service.sweep(now)).toBe(3);
-    const reminded = send.mock.calls.map(([, email]) => (email.template === 'patient.appointment_reminder' ? [email.data.kind, email.data.path] : null));
-    expect(reminded).toEqual([
+    expect(await service.sweep(now)).toBe(4);
+    const emailed = send.mock.calls.map(([, email]) => (email.template === 'patient.appointment_reminder' ? [email.data.kind, email.data.path] : null));
+    expect(emailed).toEqual([
       ['wellbeing_session', '/portal/services/wellbeing/sessions/a-1'],
       ['care_visit', '/portal/services/care/visits'],
+      // t-2 chose in-app only, so it isn't emailed
       ['health_check', '/portal/services/tests/my-tests/t-1'],
     ]);
+    expect(notify.mock.calls.map(([input]) => [input.kind, input.category, input.actionTarget, input.actionRef])).toEqual([
+      ['reminder', 'appointmentReminders', 'wellbeing_session', 'a-1'],
+      ['reminder', 'appointmentReminders', 'care_visits', null],
+      ['reminder', 'appointmentReminders', 'test', 't-1'],
+      ['reminder', 'appointmentReminders', 'test', 't-2'],
+    ]);
+    // The reminder never names the test
+    expect(notify.mock.calls[3][0].body).toBe('Reminder: your health check appointment is on Friday 20 November at 10:00.');
 
     // The next sweep sees the same visits but has already reminded them
     expect(await service.sweep(now)).toBe(0);
     expect(send).toHaveBeenCalledTimes(3);
+    expect(notify).toHaveBeenCalledTimes(4);
   });
 });

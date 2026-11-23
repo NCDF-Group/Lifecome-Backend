@@ -133,7 +133,16 @@ export const notificationDeliveryStatusEnum = pgEnum('notification_delivery_stat
 ]);
 
 /** What a patient's in-app notification is about - drives its icon and where its button leads. */
-export const patientNotificationKindEnum = pgEnum('patient_notification_kind', ['booking', 'message', 'support', 'record']);
+export const patientNotificationKindEnum = pgEnum('patient_notification_kind', [
+  'booking',
+  'message',
+  'support',
+  'record',
+  'call',
+  'order',
+  'reminder',
+  'policy',
+]);
 
 /**
  * A call a staff member places to a patient from the operations console (`patient_calls`):

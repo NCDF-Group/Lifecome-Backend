@@ -6,6 +6,7 @@ import { insuranceEnquiries, insurancePolicies, patients } from '../../db/schema
 import { paginate } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
 import { AuditService } from '../audit/audit.service';
+import { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import { PatientEmailService } from '../patient-preferences/patient-email.service';
 import type {
   ListInsuranceEnquiriesQueryDto,
@@ -23,6 +24,7 @@ export class InsuranceAdminService {
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly audit: AuditService,
     private readonly emails: PatientEmailService,
+    private readonly notifications: PatientNotificationsService,
   ) {}
 
   /** Pending policies first, oldest first. */
@@ -96,6 +98,19 @@ export class InsuranceAdminService {
       resourceType: 'insurance_policy',
       resourceId: id,
       metadata: { decision: input.decision },
+    });
+    const verified = input.decision === 'verified';
+    await this.notifications.notify({
+      patientId: updated.patientId,
+      kind: 'policy',
+      category: 'policyUpdates',
+      body: verified
+        ? `Your ${updated.providerName} policy has been verified with your insurer.`
+        : `We couldn't verify your ${updated.providerName} policy. Please check its details, or message insurance support for help.`,
+      highlights: [updated.providerName],
+      actionLabel: 'View policy',
+      actionTarget: 'policy',
+      actionRef: updated.id,
     });
     await this.emails.send(updated.patientId, {
       template: 'patient.policy_update',

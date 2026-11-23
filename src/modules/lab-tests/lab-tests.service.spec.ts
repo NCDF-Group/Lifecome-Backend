@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../db/client';
 import type { AppConfigService } from '../../common/config/configuration';
 import type { AuditService } from '../audit/audit.service';
+import type { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import type { PatientService } from '../patient/patient.service';
 import type { StripeService } from '../shop/stripe.service';
 import { ReleaseTestResultSchema, UpdateTestOrderSchema } from './dto/lab-tests.dto';
@@ -40,19 +41,21 @@ const patients = { requireProfile: vi.fn().mockResolvedValue({ id: 'patient-1' }
 const audit = { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService;
 const stripe = { isConfigured: false } as unknown as StripeService;
 const config = { patientAppUrl: 'http://localhost:3000' } as unknown as AppConfigService;
+const notify = vi.fn<PatientNotificationsService['notify']>().mockResolvedValue(undefined);
+const notifications = { notify } as unknown as PatientNotificationsService;
 const order = (status: string) => ({ id: 'order-1', patientId: 'patient-1', status });
 
 describe('a patient viewing a test', () => {
   it('sees no result until it has been released', async () => {
     const { db } = fakeDb([[order('clinical_review')]]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     expect((await service.getMyOrder('account-1', 'order-1')).result).toBeNull();
   });
 
   it('sees the reviewed result once it is available', async () => {
     const result = { findings: 'No infection detected', interpretation: 'x', nextStep: 'y', followUpRequired: false, reviewerName: 'Dr A', reviewedAt: new Date(), reviewedByStaffId: 'staff-1' };
     const { db } = fakeDb([[order('results_available')], [result]]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     const viewed = await service.getMyOrder('account-1', 'order-1');
     expect(viewed.result).toMatchObject({ findings: 'No infection detected', reviewerName: 'Dr A' });
     expect(viewed.result).not.toHaveProperty('reviewedByStaffId');
@@ -62,14 +65,14 @@ describe('a patient viewing a test', () => {
 describe('staff moving a test on', () => {
   it('follows the collection, laboratory and review stages in order', async () => {
     const { db, sets } = fakeDb([[order('sample_collected')], [], [{ ...order('laboratory_processing') }]]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     await service.adminUpdateOrder('staff-1', 'order-1', { status: 'laboratory_processing' });
     expect(sets[0]).toMatchObject({ status: 'laboratory_processing', laboratoryReceivedAt: expect.any(Date) });
   });
 
   it("can't skip straight to clinical review from the appointment", async () => {
     const { db } = fakeDb([[order('appointment_arranged')], []]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     await expect(service.adminUpdateOrder('staff-1', 'order-1', { status: 'clinical_review' })).rejects.toMatchObject({ code: 'TEST_STATUS_NOT_ALLOWED' });
   });
 
@@ -80,16 +83,31 @@ describe('staff moving a test on', () => {
   it('releases a reviewed result, making it available to the patient', async () => {
     const input = ReleaseTestResultSchema.parse({ findings: 'No infection detected', interpretation: 'Timing affects what a result can exclude', nextStep: 'Repeat if symptoms continue' });
     const { db, sets } = fakeDb([[order('clinical_review')], [], [{ name: 'Dr A Clinician' }], [{ ...order('results_available') }], [{ id: 'result-1' }]]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     const released = await service.adminReleaseResult('staff-1', 'order-1', input);
     expect(sets[0]).toMatchObject({ status: 'results_available', resultsAvailableAt: expect.any(Date) });
     expect(sets[1]).toMatchObject({ orderId: 'order-1', reviewedByStaffId: 'staff-1', reviewerName: 'Dr A Clinician', followUpRequired: false });
     expect(released).toMatchObject({ status: 'results_available', result: { id: 'result-1' } });
+    // The patient is told it's ready, without the findings
+    const told = notify.mock.calls.at(-1)?.[0];
+    expect(told).toMatchObject({ patientId: 'patient-1', kind: 'record', actionTarget: 'test', actionRef: 'order-1', actionLabel: 'View result' });
+    expect(told?.body).not.toMatch(/infection/i);
+  });
+
+  it('tells the patient when a sample is needed again, but not about each laboratory stage', async () => {
+    notify.mockClear();
+    const lab = fakeDb([[order('sample_collected')], [], [{ ...order('laboratory_processing') }]]);
+    await new LabTestsService(lab.db, patients, audit, stripe, config, notifications).adminUpdateOrder('staff-1', 'order-1', { status: 'laboratory_processing' });
+    expect(notify).not.toHaveBeenCalled();
+
+    const repeat = fakeDb([[order('laboratory_processing')], [], [{ ...order('repeat_sample_needed') }]]);
+    await new LabTestsService(repeat.db, patients, audit, stripe, config, notifications).adminUpdateOrder('staff-1', 'order-1', { status: 'repeat_sample_needed' });
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ patientId: 'patient-1', actionTarget: 'test', actionRef: 'order-1' }));
   });
 
   it("won't release a result before the test reaches clinical review", async () => {
     const { db } = fakeDb([[order('laboratory_processing')], []]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     await expect(
       service.adminReleaseResult('staff-1', 'order-1', { findings: 'ab', interpretation: 'cd', nextStep: 'ef', followUpRequired: false }),
     ).rejects.toMatchObject({ code: 'TEST_NOT_IN_REVIEW' });
@@ -99,7 +117,7 @@ describe('staff moving a test on', () => {
 describe('a patient booking a self-pay check', () => {
   it('is refused while card payments are not set up, so nothing is booked unpaid', async () => {
     const { db, sets } = fakeDb([]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     await expect(
       service.createMyOrder('account-1', {
         checkType: 'sexual_health',
@@ -134,14 +152,14 @@ describe('a patient booking a self-pay check', () => {
   it('is booked at the branch the patient chose', async () => {
     const branch = { name: 'LifeCome Manchester', address: '1 Oxford Road', postcode: 'M1 1AE' };
     const { db, sets } = fakeDb([[check], [branch], [], [{ id: 'order-1', reference: 'LC-TEST-1', totalPence: 8900 }], [{ email: 'p@example.com' }], []]);
-    const service = new LabTestsService(db, patients, audit, payingStripe, config);
+    const service = new LabTestsService(db, patients, audit, payingStripe, config, notifications);
     await service.createMyOrder('account-1', booking('c1a1c000-5eed-4000-8000-000000000001'));
     expect(sets[1]).toMatchObject({ location: 'LifeCome Manchester, 1 Oxford Road, M1 1AE' });
   });
 
   it("can't be booked at a branch that isn't taking bookings", async () => {
     const { db, sets } = fakeDb([[check], []]);
-    const service = new LabTestsService(db, patients, audit, payingStripe, config);
+    const service = new LabTestsService(db, patients, audit, payingStripe, config, notifications);
     await expect(service.createMyOrder('account-1', booking('c1a1c000-5eed-4000-8000-000000000001'))).rejects.toMatchObject({ code: 'CLINIC_UNAVAILABLE' });
     expect(sets).toHaveLength(0);
   });
@@ -149,7 +167,7 @@ describe('a patient booking a self-pay check', () => {
   it('never sees Stripe references on their test', async () => {
     const paid = { ...order('appointment_arranged'), stripeCheckoutSessionId: 'cs_test_1', paymentReference: 'pi_1', paymentStatus: 'paid' };
     const { db } = fakeDb([[paid]]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     const viewed = await service.getMyOrder('account-1', 'order-1');
     expect(viewed).not.toHaveProperty('stripeCheckoutSessionId');
     expect(viewed).not.toHaveProperty('paymentReference');
@@ -158,7 +176,7 @@ describe('a patient booking a self-pay check', () => {
 
   it('is not booked when Stripe reports a different amount from the price', async () => {
     const { db, sets } = fakeDb([[{ ...order('appointment_arranged'), totalPence: 9900, paymentStatus: 'pending' }]]);
-    const service = new LabTestsService(db, patients, audit, stripe, config);
+    const service = new LabTestsService(db, patients, audit, stripe, config, notifications);
     await service.markPaid({ metadata: { orderId: 'order-1' }, amount_total: 100, currency: 'gbp' } as never);
     expect(sets).toHaveLength(0);
   });

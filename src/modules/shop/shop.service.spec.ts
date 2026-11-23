@@ -5,6 +5,7 @@ import type { AppConfigService } from '../../common/config/configuration';
 import type { Database } from '../../db/client';
 import type { AuditService } from '../audit/audit.service';
 import type { PatientService } from '../patient/patient.service';
+import type { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import type { PatientEmailService } from '../patient-preferences/patient-email.service';
 import { CheckoutOrderSchema, CreateShopReturnSchema } from './dto/shop.dto';
 import { ShopAdminService } from './shop-admin.service';
@@ -208,11 +209,12 @@ describe('returns', () => {
 
 describe('staff fulfilment', () => {
   const emails = { send: vi.fn().mockResolvedValue(undefined) } as unknown as PatientEmailService;
+  const notifications = { notify: vi.fn().mockResolvedValue(undefined) } as unknown as PatientNotificationsService;
   const audit = { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService;
 
   it("can't dispatch an order that hasn't been paid for", async () => {
     const { db } = fakeDb([[{ id: 'order-1', status: 'pending', paymentStatus: 'pending' }]]);
-    const service = new ShopAdminService(db, audit, fakeStripe() as unknown as StripeService, emails);
+    const service = new ShopAdminService(db, audit, fakeStripe() as unknown as StripeService, emails, notifications);
     await expect(service.updateStatus('staff-1', 'order-1', { status: 'dispatched' })).rejects.toMatchObject({ code: 'ORDER_STATUS_NOT_ALLOWED' });
   });
 
@@ -220,7 +222,7 @@ describe('staff fulfilment', () => {
     const paidOrder = { id: 'order-1', status: 'processing', paymentStatus: 'paid', paymentReference: 'pi_1', totalPence: 1995, refundedPence: 0 };
     const { db } = fakeDb([[paidOrder], [{ ...paidOrder, status: 'cancelled' }], [{ ...paidOrder, status: 'cancelled', paymentStatus: 'refunded' }]]);
     const stripe = fakeStripe();
-    const service = new ShopAdminService(db, audit, stripe as unknown as StripeService, emails);
+    const service = new ShopAdminService(db, audit, stripe as unknown as StripeService, emails, notifications);
 
     const result = await service.updateStatus('staff-1', 'order-1', { status: 'cancelled' });
     expect(stripe.refund).toHaveBeenCalledWith('pi_1', 1995, 'shop-order-cancel-order-1');
@@ -233,13 +235,13 @@ describe('staff fulfilment', () => {
     const stripe = fakeStripe();
 
     const { db } = fakeDb([[order], [], [{ ...request, status: 'refunded' }]]);
-    const service = new ShopAdminService(db, audit, stripe as unknown as StripeService, emails);
+    const service = new ShopAdminService(db, audit, stripe as unknown as StripeService, emails, notifications);
     vi.spyOn(service, 'getReturn').mockResolvedValue(request as never);
     await service.updateReturn('staff-1', 'ret-1', { status: 'refunded' });
     expect(stripe.refund).toHaveBeenCalledWith('pi_1', 800, 'shop-return-ret-1');
 
     const { db: db2 } = fakeDb([[{ ...order, refundedPence: 1500 }]]);
-    const service2 = new ShopAdminService(db2, audit, stripe as unknown as StripeService, emails);
+    const service2 = new ShopAdminService(db2, audit, stripe as unknown as StripeService, emails, notifications);
     vi.spyOn(service2, 'getReturn').mockResolvedValue(request as never);
     await expect(service2.updateReturn('staff-1', 'ret-1', { status: 'refunded' })).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
   });

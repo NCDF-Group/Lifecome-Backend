@@ -41,7 +41,7 @@ export const patientNotifications = pgTable('patient_notifications', {
   /** A quoted snippet shown in a box under the body (e.g. the care team's reply). */
   preview: text('preview'),
   actionLabel: text('action_label'),
-  /** Where the button leads: 'booking', 'records' or 'messages'. */
+  /** Where the button leads: 'booking', 'messages', 'records', 'test', 'care_visits', 'wellbeing_session', 'order' or 'policy' (the app maps each to a page; `actionRef` is the item). */
   actionTarget: text('action_target'),
   actionRef: uuid('action_ref'),
   readAt: timestamp('read_at', { withTimezone: true }),

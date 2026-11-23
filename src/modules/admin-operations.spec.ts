@@ -41,7 +41,7 @@ describe('status transitions', () => {
 });
 
 describe('CareOperationsService', () => {
-  const service = new CareOperationsService(db, audit);
+  const service = new CareOperationsService(db, audit, { notify: vi.fn().mockResolvedValue(undefined) } as never);
   const arrangement = (status: string) =>
     vi.spyOn(service, 'getArrangement').mockResolvedValue({ id: 'a-1', status, patientId: 'p-1' } as never);
 
@@ -90,7 +90,7 @@ describe('PayerAdminService', () => {
 });
 
 describe('InsuranceAdminService', () => {
-  const service = new InsuranceAdminService(db, audit, emails);
+  const service = new InsuranceAdminService(db, audit, emails, { notify: vi.fn().mockResolvedValue(undefined) } as never);
 
   it('refuses to decide a policy twice', async () => {
     vi.spyOn(service, 'getPolicy').mockResolvedValue({ id: 'pol-1', verificationStatus: 'verified' } as never);

@@ -90,7 +90,7 @@ describe('PatientCallsService', () => {
 
     expect(call.status).toBe('missed');
     expect(call.endedAt).toBeInstanceOf(Date);
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ patientId: 'patient-1', kind: 'support', highlights: ['Sam Carter'] }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ patientId: 'patient-1', kind: 'call', highlights: ['Sam Carter'] }));
   });
 
   it('refuses to answer a call that has stopped ringing', async () => {
@@ -112,9 +112,12 @@ describe('PatientCallsService', () => {
   it('cancels a ringing call when the caller hangs up, and ends one under way', async () => {
     const ringing = setup({ row: ringingCall() });
     expect((await ringing.service.endForStaff('staff-1', 'call-1')).status).toBe('cancelled');
+    // The patient never answered, so it shows in their notifications as a missed call
+    expect(ringing.notify).toHaveBeenCalledWith(expect.objectContaining({ patientId: 'patient-1', kind: 'call' }));
 
     const connected = setup({ row: { ...ringingCall(), status: 'connected', answeredAt: new Date() } });
     expect((await connected.service.endForStaff('staff-1', 'call-1')).status).toBe('ended');
+    expect(connected.notify).not.toHaveBeenCalled();
   });
 
   it('leaves a finished call as it was', async () => {

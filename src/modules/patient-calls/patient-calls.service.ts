@@ -257,10 +257,11 @@ export class PatientCallsService {
       if (!current) throw new NotFoundAppException('Call');
       return current;
     }
-    if (to === 'missed') {
+    // Unanswered, whether it rang out or the caller hung up first: either way the patient missed it
+    if (to === 'missed' || (to === 'cancelled' && call.status === 'ringing')) {
       await this.notifications.notify({
         patientId: call.patientId,
-        kind: 'support',
+        kind: 'call',
         body: `You missed a video call from ${call.callerName} at LifeCome Health. They may call again, or you can message us.`,
         highlights: [call.callerName],
         actionLabel: 'Message us',

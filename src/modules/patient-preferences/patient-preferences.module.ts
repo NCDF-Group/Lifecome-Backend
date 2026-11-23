@@ -5,13 +5,12 @@ import { PatientModule } from '../patient/patient.module';
 import { PatientEmailService } from './patient-email.service';
 import { PatientPreferencesController } from './patient-preferences.controller';
 import { PatientPreferencesService } from './patient-preferences.service';
-import { RemindersProcessor } from './reminders.processor';
-import { RemindersService } from './reminders.service';
 
+/** Visit reminders (reminders.service.ts) are registered in PatientNotificationsModule, as they also post in-app. */
 @Module({
   imports: [PatientModule, NotificationsModule],
   controllers: [PatientPreferencesController],
-  providers: [PatientPreferencesService, PatientEmailService, RemindersService, RemindersProcessor],
+  providers: [PatientPreferencesService, PatientEmailService],
   exports: [PatientPreferencesService, PatientEmailService],
 })
 export class PatientPreferencesModule {}

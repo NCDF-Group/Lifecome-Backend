@@ -45,7 +45,7 @@ const baseSession: ConsultationSession = {
 
 describe('ConsultationService', () => {
   it('allows a defined transition and records when the call connects', async () => {
-    const service = new ConsultationService(fakeDb(baseSession));
+    const service = new ConsultationService(fakeDb(baseSession), {} as never);
 
     const result = await service.transition('appointment-1', 'clinician_joining');
 
@@ -53,7 +53,7 @@ describe('ConsultationService', () => {
   });
 
   it('rejects a transition that skips states', async () => {
-    const service = new ConsultationService(fakeDb(baseSession));
+    const service = new ConsultationService(fakeDb(baseSession), {} as never);
 
     // A clinician may end a call that never connected (waiting → ended), but not skip joining.
     await expect(service.transition('appointment-1', 'connected')).rejects.toThrow(
@@ -62,7 +62,7 @@ describe('ConsultationService', () => {
   });
 
   it('stamps startedAt the first time a call connects', async () => {
-    const service = new ConsultationService(fakeDb({ ...baseSession, status: 'clinician_joining' }));
+    const service = new ConsultationService(fakeDb({ ...baseSession, status: 'clinician_joining' }), {} as never);
 
     const result = await service.transition('appointment-1', 'connected');
 

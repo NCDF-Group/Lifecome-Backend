@@ -7,6 +7,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { DRIZZLE, type Database } from '../../db/client';
 import { appointments, availabilitySlots, careVisits, sentReminders, testOrders } from '../../db/schema';
 import { QUEUE_NAMES } from '../../queue/queue.module';
+import { PatientNotificationsService, notificationWhen } from '../patient-notifications/patient-notifications.service';
 import { PatientEmailService } from './patient-email.service';
 import type { VisitKind } from './patient-email.templates';
 
@@ -16,18 +17,30 @@ const REMIND_WITHIN_MS = 24 * 60 * 60 * 1000;
 /** Too close to the start for a reminder to help */
 const SKIP_WITHIN_MS = 30 * 60 * 1000;
 
+const VISIT_NAMES: Record<VisitKind, string> = {
+  gp_appointment: 'GP appointment',
+  wellbeing_session: 'wellbeing session',
+  care_visit: 'care visit',
+  health_check: 'health check appointment',
+};
+
 interface UpcomingVisit {
   key: string;
   patientId: string;
   kind: VisitKind;
   startsAt: Date;
   path: string;
+  /** Where the in-app reminder's button leads (see `patient_notifications.action_target`) */
+  target: { actionTarget: string; actionRef: string | null };
+  /** A health check is only emailed when the patient chose email; everything else always is */
+  sendEmail: boolean;
 }
 
 /**
- * Emails a reminder before each GP appointment, wellbeing session, care visit and booked health check,
- * for patients who leave appointment reminders on. A scheduled job on the reminders queue runs the sweep
- * every 15 minutes; one scheduler id means restarts and extra instances never add a second one.
+ * Reminds patients before each GP appointment, wellbeing session, care visit and booked health check,
+ * in their notifications and by email, if they leave appointment reminders on. A scheduled job on the
+ * reminders queue runs the sweep every 15 minutes; one scheduler id means restarts and extra instances
+ * never add a second one. Registered in PatientNotificationsModule, which can reach both channels.
  */
 @Injectable()
 export class RemindersService implements OnApplicationBootstrap {
@@ -35,6 +48,7 @@ export class RemindersService implements OnApplicationBootstrap {
     @Inject(DRIZZLE) private readonly db: Database,
     @InjectQueue(QUEUE_NAMES.REMINDERS) private readonly queue: Queue,
     private readonly emails: PatientEmailService,
+    private readonly notifications: PatientNotificationsService,
     @InjectPinoLogger(RemindersService.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -47,7 +61,7 @@ export class RemindersService implements OnApplicationBootstrap {
     }
   }
 
-  /** Sends any reminders now due; returns how many were sent */
+  /** Sends any reminders now due; returns how many visits were reminded */
   async sweep(now = new Date()): Promise<number> {
     const from = new Date(now.getTime() + SKIP_WITHIN_MS);
     const to = new Date(now.getTime() + REMIND_WITHIN_MS);
@@ -60,10 +74,24 @@ export class RemindersService implements OnApplicationBootstrap {
         .onConflictDoNothing()
         .returning({ key: sentReminders.eventKey });
       if (!claimed) continue;
-      await this.emails.send(visit.patientId, {
-        template: 'patient.appointment_reminder',
-        data: { kind: visit.kind, startsAt: visit.startsAt.toISOString(), path: visit.path },
+
+      // Never names the test or the reason for the visit: notifications can show on a shared screen
+      const { day, when } = notificationWhen(visit.startsAt);
+      await this.notifications.notify({
+        patientId: visit.patientId,
+        kind: 'reminder',
+        category: 'appointmentReminders',
+        body: `Reminder: your ${VISIT_NAMES[visit.kind]} is on ${when}.`,
+        highlights: [day],
+        actionLabel: 'View details',
+        ...visit.target,
       });
+      if (visit.sendEmail) {
+        await this.emails.send(visit.patientId, {
+          template: 'patient.appointment_reminder',
+          data: { kind: visit.kind, startsAt: visit.startsAt.toISOString(), path: visit.path },
+        });
+      }
       sent += 1;
     }
     return sent;
@@ -81,7 +109,12 @@ export class RemindersService implements OnApplicationBootstrap {
         .from(careVisits)
         .where(and(eq(careVisits.status, 'scheduled'), gt(careVisits.scheduledStartsAt, from), lte(careVisits.scheduledStartsAt, to))),
       this.db
-        .select({ id: testOrders.id, patientId: testOrders.patientId, startsAt: testOrders.appointmentAt })
+        .select({
+          id: testOrders.id,
+          patientId: testOrders.patientId,
+          startsAt: testOrders.appointmentAt,
+          notificationPreference: testOrders.notificationPreference,
+        })
         .from(testOrders)
         .where(
           and(
@@ -90,8 +123,6 @@ export class RemindersService implements OnApplicationBootstrap {
             lte(testOrders.appointmentAt, to),
             // A self-pay check only counts once paid; staff-arranged checks have no payment
             or(isNull(testOrders.paymentStatus), eq(testOrders.paymentStatus, 'paid')),
-            // Patients choose how they hear about a test, for discretion; only email if they chose email
-            eq(testOrders.notificationPreference, 'email'),
           ),
         ),
     ]);
@@ -106,6 +137,8 @@ export class RemindersService implements OnApplicationBootstrap {
           kind: wellbeing ? 'wellbeing_session' : 'gp_appointment',
           startsAt: row.startsAt,
           path: wellbeing ? `/portal/services/wellbeing/sessions/${row.id}` : `/portal/appointments/${row.id}`,
+          target: { actionTarget: wellbeing ? 'wellbeing_session' : 'booking', actionRef: row.id },
+          sendEmail: true,
         };
       }),
       ...visits.map((row): UpcomingVisit => ({
@@ -114,6 +147,8 @@ export class RemindersService implements OnApplicationBootstrap {
         kind: 'care_visit',
         startsAt: row.startsAt,
         path: '/portal/services/care/visits',
+        target: { actionTarget: 'care_visits', actionRef: null },
+        sendEmail: true,
       })),
       ...checks
         .filter((row): row is typeof row & { startsAt: Date } => row.startsAt !== null)
@@ -123,6 +158,9 @@ export class RemindersService implements OnApplicationBootstrap {
           kind: 'health_check',
           startsAt: row.startsAt,
           path: `/portal/services/tests/my-tests/${row.id}`,
+          target: { actionTarget: 'test', actionRef: row.id },
+          // Patients choose how they hear about a test, for discretion: the in-app reminder is discreet, email only if chosen
+          sendEmail: row.notificationPreference === 'email',
         })),
     ];
   }
