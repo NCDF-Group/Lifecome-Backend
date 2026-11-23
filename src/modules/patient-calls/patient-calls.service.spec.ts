@@ -5,7 +5,7 @@ import type { AuditService } from '../audit/audit.service';
 import type { DailyCallProvider } from '../consultation/daily-call.provider';
 import type { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import type { PatientService } from '../patient/patient.service';
-import { PatientCallsService, RING_SECONDS, type PatientCallRow } from './patient-calls.service';
+import { callLength, PatientCallsService, RING_SECONDS, type PatientCallRow } from './patient-calls.service';
 
 interface FakeState {
   row: PatientCallRow;
@@ -117,7 +117,35 @@ describe('PatientCallsService', () => {
 
     const connected = setup({ row: { ...ringingCall(), status: 'connected', answeredAt: new Date() } });
     expect((await connected.service.endForStaff('staff-1', 'call-1')).status).toBe('ended');
-    expect(connected.notify).not.toHaveBeenCalled();
+    expect(connected.notify).toHaveBeenCalledTimes(1);
+    expect(connected.notify.mock.calls[0][0].body).not.toMatch(/missed/);
+  });
+
+  it('logs an ended call with its duration, whichever side hung up', async () => {
+    const answeredAt = new Date(Date.now() - 12 * 60_000 - 5_000);
+    const expected = expect.objectContaining({
+      patientId: 'patient-1',
+      kind: 'call',
+      highlights: ['Sam Carter', '12 minutes'],
+      body: 'Video call with Sam Carter at LifeCome Health ended. Duration: 12 minutes.',
+    });
+
+    const byPatient = setup({ row: { ...ringingCall(), status: 'connected', answeredAt } });
+    expect((await byPatient.service.endForPatient('account-1', 'call-1')).status).toBe('ended');
+    expect(byPatient.notify).toHaveBeenCalledWith(expected);
+
+    const byStaff = setup({ row: { ...ringingCall(), status: 'connected', answeredAt } });
+    expect((await byStaff.service.endForStaff('staff-1', 'call-1')).status).toBe('ended');
+    expect(byStaff.notify).toHaveBeenCalledWith(expected);
+  });
+
+  it('sends no ended notification when someone else already ended the call', async () => {
+    const state: FakeState = { row: { ...ringingCall(), status: 'connected', answeredAt: new Date() } };
+    state.movedBySomeoneElse = { ...state.row, status: 'ended', endedAt: new Date() };
+    const { service, notify } = setup(state);
+
+    expect((await service.endForPatient('account-1', 'call-1')).status).toBe('ended');
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('leaves a finished call as it was', async () => {
@@ -125,5 +153,19 @@ describe('PatientCallsService', () => {
     const { service } = setup(state);
 
     expect((await service.endForPatient('account-1', 'call-1')).status).toBe('declined');
+  });
+});
+
+describe('callLength', () => {
+  const at = (minutes: number) => new Date(Date.UTC(2026, 0, 1) + minutes * 60_000);
+  it.each([
+    [0.5, 'under a minute'],
+    [1, '1 minute'],
+    [12, '12 minutes'],
+    [60, '1 hour'],
+    [65, '1 hour 5 minutes'],
+    [121, '2 hours 1 minute'],
+  ])('words %s minutes as "%s"', (minutes, expected) => {
+    expect(callLength(at(0), at(minutes))).toBe(expected);
   });
 });

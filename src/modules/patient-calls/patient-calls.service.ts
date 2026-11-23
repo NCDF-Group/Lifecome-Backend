@@ -42,6 +42,17 @@ export interface PatientCallWithCredentials {
 
 const ringEnd = (call: Pick<PatientCallRow, 'createdAt'>) => new Date(call.createdAt.getTime() + RING_SECONDS * 1000);
 
+/** A call's length as a notification words it: "under a minute", "1 minute", "1 hour 5 minutes". */
+export function callLength(from: Date, to: Date): string {
+  const minutes = Math.floor((to.getTime() - from.getTime()) / 60_000);
+  if (minutes < 1) return 'under a minute';
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return plural(minutes, 'minute');
+  return rest === 0 ? plural(hours, 'hour') : `${plural(hours, 'hour')} ${plural(rest, 'minute')}`;
+}
+
 export function toView(call: PatientCallRow): PatientCallView {
   return {
     id: call.id,
@@ -264,6 +275,18 @@ export class PatientCallsService {
         kind: 'call',
         body: `You missed a video call from ${call.callerName} at LifeCome Health. They may call again, or you can message us.`,
         highlights: [call.callerName],
+        actionLabel: 'Message us',
+        actionTarget: 'messages',
+      });
+    }
+    // A call that was under way: a call-log entry with how long it lasted, whichever side hung up
+    if (to === 'ended' && call.status === 'connected') {
+      const length = callLength(updated.answeredAt ?? call.answeredAt ?? now, updated.endedAt ?? now);
+      await this.notifications.notify({
+        patientId: call.patientId,
+        kind: 'call',
+        body: `Video call with ${call.callerName} at LifeCome Health ended. Duration: ${length}.`,
+        highlights: [call.callerName, length],
         actionLabel: 'Message us',
         actionTarget: 'messages',
       });
