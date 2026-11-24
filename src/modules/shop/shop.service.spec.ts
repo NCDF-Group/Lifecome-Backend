@@ -5,6 +5,7 @@ import type { AppConfigService } from '../../common/config/configuration';
 import type { Database } from '../../db/client';
 import type { AuditService } from '../audit/audit.service';
 import type { PatientService } from '../patient/patient.service';
+import type { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import type { PatientNotificationsService } from '../patient-notifications/patient-notifications.service';
 import type { PatientEmailService } from '../patient-preferences/patient-email.service';
 import { CheckoutOrderSchema, CreateShopReturnSchema } from './dto/shop.dto';
@@ -52,6 +53,8 @@ const patients = {
 /** The private order lookup, stubbed in the returns tests */
 type OwnOrderLookup = { getOwnOrder: () => Promise<unknown> };
 
+/** The patient's Stripe customer, so Stripe's page can offer their saved cards */
+const paymentMethods = { checkoutCustomerFor: vi.fn().mockResolvedValue('cus_1') } as unknown as PaymentMethodsService;
 const config = { patientAppUrl: 'https://app.example.com' } as AppConfigService;
 
 function fakeStripe(configured = true) {
@@ -97,14 +100,14 @@ describe('checkout', () => {
 
   it('refuses to place an order when card payments are not set up', async () => {
     const { db, argsOf } = fakeDb([]);
-    const service = new ShopService(db, patients, fakeStripe(false) as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe(false) as unknown as StripeService, config, paymentMethods);
     await expect(service.checkout('account-1', checkoutInput)).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
     expect(argsOf('insert')).toHaveLength(0);
   });
 
   it('refuses a basket with more than is in stock', async () => {
     const { db } = fakeDb([]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     vi.spyOn(service, 'getBasket').mockResolvedValue({ ...basket, items: [{ ...basketItem, stockQuantity: 1 }] } as never);
     await expect(service.checkout('account-1', checkoutInput)).rejects.toMatchObject({ code: 'NOT_ENOUGH_STOCK' });
   });
@@ -113,7 +116,7 @@ describe('checkout', () => {
     const order = { id: 'order-1', orderNumber: 'LC-SHOP-ABC123', totalPence: 1995 };
     const { db, argsOf } = fakeDb([[order], [], []]);
     const stripe = fakeStripe();
-    const service = new ShopService(db, patients, stripe as unknown as StripeService, config);
+    const service = new ShopService(db, patients, stripe as unknown as StripeService, config, paymentMethods);
     vi.spyOn(service, 'getBasket').mockResolvedValue(basket as never);
     vi.spyOn(service as unknown as { abandonUnpaidOrders: () => Promise<void> }, 'abandonUnpaidOrders').mockResolvedValue();
 
@@ -142,14 +145,14 @@ describe('payment confirmation', () => {
 
   it('does not mark an order paid when Stripe took a different amount', async () => {
     const { db, argsOf } = fakeDb([[order]]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     await service.markPaid(session(100));
     expect(argsOf('update')).toHaveLength(0);
   });
 
   it('marks the order paid, takes the items out of stock and empties the basket', async () => {
     const { db, argsOf } = fakeDb([[order], [{ ...order, paymentStatus: 'paid' }], [{ productId: 'prod-d3', quantity: 2 }], [], [{ id: 'b-1' }], []]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     await service.markPaid(session(1995));
 
     expect(argsOf('set')[0]).toMatchObject({ status: 'processing', paymentStatus: 'paid', paymentReference: 'pi_1' });
@@ -159,7 +162,7 @@ describe('payment confirmation', () => {
 
   it('does nothing more for a payment it has already recorded', async () => {
     const { db, argsOf } = fakeDb([[order], []]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     await service.markPaid(session(1995));
     expect(argsOf('update')).toHaveLength(1);
     expect(argsOf('delete')).toHaveLength(0);
@@ -180,21 +183,21 @@ describe('returns', () => {
 
   it('only accepts returns once the order has been dispatched', async () => {
     const { db } = fakeDb([]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     vi.spyOn(service as unknown as OwnOrderLookup, 'getOwnOrder').mockResolvedValue({ id: 'order-1', status: 'processing', paymentStatus: 'paid' });
     await expect(service.createReturn('account-1', 'order-1', input)).rejects.toMatchObject({ code: 'ORDER_NOT_RETURNABLE' });
   });
 
   it('refuses to return an item already in a return request', async () => {
     const { db } = fakeDb([[orderItem], [{ items: [{ orderItemId: orderItem.id, quantity: 1 }] }]]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     vi.spyOn(service as unknown as OwnOrderLookup, 'getOwnOrder').mockResolvedValue({ id: 'order-1', status: 'delivered', paymentStatus: 'paid' });
     await expect(service.createReturn('account-1', 'order-1', input)).rejects.toMatchObject({ code: 'RETURN_QUANTITY_TOO_HIGH' });
   });
 
   it('saves the return with the item price, for the refund later', async () => {
     const { db, argsOf } = fakeDb([[orderItem], [], [{ id: 'ret-1', reference: 'LC-RET-ABC123' }]]);
-    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config);
+    const service = new ShopService(db, patients, fakeStripe() as unknown as StripeService, config, paymentMethods);
     vi.spyOn(service as unknown as OwnOrderLookup, 'getOwnOrder').mockResolvedValue({ id: 'order-1', patientId: 'patient-1', status: 'delivered', paymentStatus: 'paid' });
 
     const created = await service.createReturn('account-1', 'order-1', input);

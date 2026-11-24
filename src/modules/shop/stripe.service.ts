@@ -11,7 +11,7 @@ export interface CheckoutLine {
 }
 
 /** What a Checkout Session pays for, so the webhook can hand it to the right module */
-export type CheckoutKind = 'shop_order' | 'test_order';
+export type CheckoutKind = 'shop_order' | 'test_order' | 'card_setup';
 
 export interface CreateCheckoutInput {
   /** Defaults to a Wellbeing Shop order */
@@ -20,6 +20,11 @@ export interface CreateCheckoutInput {
   orderNumber: string;
   lines: CheckoutLine[];
   customerEmail?: string;
+  /**
+   * The patient's Stripe customer. When given, Stripe's page offers their saved cards and lets them
+   * save the card they pay with; Stripe then already knows the email, so `customerEmail` is not sent.
+   */
+  customerId?: string;
   successUrl: string;
   cancelUrl: string;
 }
@@ -27,7 +32,8 @@ export interface CreateCheckoutInput {
 /** Which kind of order a Stripe event is about; sessions created before kinds existed are shop orders */
 export function checkoutKindOf(event: Stripe.Event): CheckoutKind {
   const object = event.data.object as { metadata?: Record<string, string> | null };
-  return object.metadata?.kind === 'test_order' ? 'test_order' : 'shop_order';
+  const kind = object.metadata?.kind;
+  return kind === 'test_order' || kind === 'card_setup' ? kind : 'shop_order';
 }
 
 /** Shortest life Stripe allows a Checkout Session; an abandoned payment page expires after it. */
@@ -71,7 +77,9 @@ export class StripeService {
           quantity: line.quantity,
           price_data: { currency: 'gbp', unit_amount: line.unitAmountPence, product_data: { name: line.name } },
         })),
-        ...(input.customerEmail && { customer_email: input.customerEmail }),
+        ...(input.customerId
+          ? { customer: input.customerId, saved_payment_method_options: { payment_method_save: 'enabled' as const } }
+          : input.customerEmail && { customer_email: input.customerEmail }),
         client_reference_id: input.orderId,
         metadata,
         payment_intent_data: { metadata },
@@ -92,6 +100,55 @@ export class StripeService {
   /** Ends an unpaid payment page, e.g. when the patient starts checkout again */
   async expireSession(sessionId: string): Promise<void> {
     await this.stripe.checkout.sessions.expire(sessionId);
+  }
+
+  // --- Saved cards (Profile > Payment methods) ---
+
+  /** A Stripe customer for one patient; the idempotency key stops a retried request making two */
+  createCustomer(input: { patientId: string; email?: string; name?: string }): Promise<Stripe.Customer> {
+    return this.stripe.customers.create(
+      { email: input.email, name: input.name, metadata: { patientId: input.patientId } },
+      { idempotencyKey: `customer-${input.patientId}` },
+    );
+  }
+
+  /** The customer's saved cards, newest first */
+  async listCards(customerId: string): Promise<Stripe.PaymentMethod[]> {
+    const cards = await this.stripe.customers.listPaymentMethods(customerId, { type: 'card', limit: 100 });
+    return cards.data;
+  }
+
+  /** Stripe's page for adding a card without paying anything */
+  createSetupSession(input: { customerId: string; successUrl: string; cancelUrl: string }): Promise<Stripe.Checkout.Session> {
+    return this.stripe.checkout.sessions.create({
+      mode: 'setup',
+      // Stripe then offers the payment methods turned on in the dashboard that can be saved for GBP
+      currency: 'gbp',
+      customer: input.customerId,
+      metadata: { kind: 'card_setup' },
+      success_url: input.successUrl,
+      cancel_url: input.cancelUrl,
+      expires_at: Math.floor(Date.now() / 1000) + SESSION_LIFETIME_SECONDS,
+    });
+  }
+
+  /** A finished card setup, with the card it saved */
+  retrieveSetupSession(sessionId: string): Promise<Stripe.Checkout.Session> {
+    return this.stripe.checkout.sessions.retrieve(sessionId, { expand: ['setup_intent'] });
+  }
+
+  /** Lets Stripe's payment page offer this card at later checkouts; the patient chose to save it */
+  async offerCardAtCheckout(paymentMethodId: string): Promise<void> {
+    await this.stripe.paymentMethods.update(paymentMethodId, { allow_redisplay: 'always' });
+  }
+
+  retrievePaymentMethod(paymentMethodId: string): Promise<Stripe.PaymentMethod> {
+    return this.stripe.paymentMethods.retrieve(paymentMethodId);
+  }
+
+  /** Removes a saved card from the customer; it can't be used again */
+  async detachCard(paymentMethodId: string): Promise<void> {
+    await this.stripe.paymentMethods.detach(paymentMethodId);
   }
 
   refund(paymentIntentId: string, amountPence: number, idempotencyKey: string): Promise<Stripe.Refund> {

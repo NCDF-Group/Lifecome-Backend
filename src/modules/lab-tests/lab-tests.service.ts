@@ -12,6 +12,7 @@ import { operatingClinics, patients, staffAccounts, testCheckPrices, testOrders,
 import { AuditService } from '../audit/audit.service';
 import { PatientNotificationsService, notificationWhen } from '../patient-notifications/patient-notifications.service';
 import { PatientService } from '../patient/patient.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { StripeService, paymentIntentIdOf, receiptUrlOf } from '../shop/stripe.service';
 import {
   CHECK_TYPES,
@@ -94,6 +95,7 @@ export class LabTestsService {
     private readonly stripe: StripeService,
     private readonly config: AppConfigService,
     private readonly notifications: PatientNotificationsService,
+    private readonly paymentMethods: PaymentMethodsService,
   ) {}
 
   // --- Price list ---
@@ -212,6 +214,8 @@ export class LabTestsService {
 
     const [account] = await this.db.select({ email: userAccounts.email }).from(userAccounts).where(eq(userAccounts.id, accountId));
     const appUrl = this.config.patientAppUrl;
+    // Lets Stripe's page offer the patient's saved cards, and save this one if they choose
+    const customerId = await this.paymentMethods.checkoutCustomerFor(patient, account?.email);
     let session: Stripe.Checkout.Session;
     try {
       session = await this.stripe.createCheckoutSession({
@@ -220,6 +224,7 @@ export class LabTestsService {
         orderNumber: order.reference,
         lines: [{ name: CHECK_NAMES[input.checkType], unitAmountPence: check.pricePence, quantity: 1 }],
         customerEmail: account?.email,
+        customerId,
         successUrl: `${appUrl}${MY_TESTS_APP_PATH}/${order.id}/confirmed?session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${appUrl}${CHECK_APP_PATHS[input.checkType]}/book?step=5&payment=cancelled`,
       });

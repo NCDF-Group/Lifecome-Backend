@@ -35,6 +35,7 @@ import { PatientCallsModule } from './modules/patient-calls/patient-calls.module
 import { CareTeamModule } from './modules/care-team/care-team.module';
 import { PatientNotificationsModule } from './modules/patient-notifications/patient-notifications.module';
 import { PatientPreferencesModule } from './modules/patient-preferences/patient-preferences.module';
+import { PaymentMethodsModule } from './modules/payment-methods/payment-methods.module';
 import { PayerModule } from './modules/payer/payer.module';
 import { PaymentModule } from './modules/payment/payment.module';
 import { ProviderDirectoryModule } from './modules/provider-directory/provider-directory.module';
@@ -107,6 +108,7 @@ import { VisitsModule } from './modules/visits/visits.module';
     PatientModule,
     PatientNotificationsModule,
     PatientPreferencesModule,
+    PaymentMethodsModule,
     PayerModule,
     EligibilityModule,
     AuthorisationModule,

@@ -2,6 +2,7 @@ import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { paymentStatusEnum } from './enums';
 import { appointments } from './booking.schema';
+import { patients } from './patient.schema';
 
 /**
  * A direct-pay transaction. The amount is always server-computed at intent-creation time — see
@@ -22,4 +23,16 @@ export const paymentTransactions = pgTable('payment_transactions', {
   idempotencyKey: text('idempotency_key').notNull().unique(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * The patient's customer record at Stripe, which holds the cards they've saved. Created the first time
+ * they add a card or pay by card. Card details stay at Stripe: only Stripe's customer id is kept here.
+ */
+export const patientStripeCustomers = pgTable('patient_stripe_customers', {
+  patientId: uuid('patient_id')
+    .primaryKey()
+    .references(() => patients.id, { onDelete: 'cascade' }),
+  stripeCustomerId: text('stripe_customer_id').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

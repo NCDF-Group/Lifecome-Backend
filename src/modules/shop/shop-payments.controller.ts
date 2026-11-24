@@ -27,9 +27,11 @@ export class ShopPaymentsController {
       throw new AppException('WEBHOOK_SIGNATURE_MISSING', 'The webhook signature is missing.', HttpStatus.BAD_REQUEST);
     }
     const event = this.stripe.constructWebhookEvent(request.rawBody, signature);
-    // One Stripe endpoint serves the shop and self-pay health checks
-    if (checkoutKindOf(event) === 'test_order') await this.tests.handleWebhookEvent(event);
-    else await this.shop.handleWebhookEvent(event);
+    // One Stripe endpoint serves the shop and self-pay health checks. A saved card (Payment methods)
+    // is confirmed when the patient comes back from Stripe, so its events need nothing here.
+    const kind = checkoutKindOf(event);
+    if (kind === 'test_order') await this.tests.handleWebhookEvent(event);
+    else if (kind === 'shop_order') await this.shop.handleWebhookEvent(event);
     return { received: true };
   }
 }

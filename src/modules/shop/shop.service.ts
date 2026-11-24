@@ -10,6 +10,7 @@ import { MAX_AVATAR_BYTES } from '../../common/dto/avatar.dto';
 import { DRIZZLE, type Database } from '../../db/client';
 import { shopBasketItems, shopBaskets, shopOrderItems, shopOrders, shopProducts, shopReturns } from '../../db/schema';
 import { PatientService } from '../patient/patient.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import {
   SHOP_CATEGORIES,
   type AddBasketItemDto,
@@ -52,6 +53,7 @@ export class ShopService {
     private readonly patients: PatientService,
     private readonly stripe: StripeService,
     private readonly config: AppConfigService,
+    private readonly paymentMethods: PaymentMethodsService,
   ) {}
 
   // --- Catalogue ---
@@ -264,6 +266,8 @@ export class ShopService {
     });
 
     const appUrl = this.config.patientAppUrl;
+    // Lets Stripe's page offer the patient's saved cards, and save this one if they choose
+    const customerId = await this.paymentMethods.checkoutCustomerFor(patient, input.contactEmail);
     let session: Stripe.Checkout.Session;
     try {
       session = await this.stripe.createCheckoutSession({
@@ -274,6 +278,7 @@ export class ShopService {
           ...(basket.deliveryPence > 0 ? [{ name: 'Standard delivery', unitAmountPence: basket.deliveryPence, quantity: 1 }] : []),
         ],
         customerEmail: input.contactEmail,
+        customerId,
         successUrl: `${appUrl}${SHOP_APP_PATH}/orders/${order.id}/confirmed?session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${appUrl}${SHOP_APP_PATH}/checkout?step=3&payment=cancelled`,
       });
