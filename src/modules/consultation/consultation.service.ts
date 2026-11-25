@@ -90,17 +90,19 @@ export class ConsultationService {
   private async tellPatientClinicianIsReady(appointmentId: string, clinicianName: string): Promise<void> {
     try {
       const [appointment] = await this.db
-        .select({ patientId: appointments.patientId })
+        .select({ patientId: appointments.patientId, serviceCategory: appointments.serviceCategory })
         .from(appointments)
         .where(eq(appointments.id, appointmentId));
       if (!appointment) return;
+      // A wellbeing session is joined from its own page in the patient app
+      const isWellbeing = appointment.serviceCategory === 'wellbeing';
       await this.notifications.notify({
         patientId: appointment.patientId,
         kind: 'call',
-        body: `${clinicianName} has started your video appointment and is ready for you.`,
+        body: `${clinicianName} has started your ${isWellbeing ? 'wellbeing session' : 'video appointment'} and is ready for you.`,
         highlights: [clinicianName],
         actionLabel: 'Join now',
-        actionTarget: 'booking',
+        actionTarget: isWellbeing ? 'wellbeing_session' : 'booking',
         actionRef: appointmentId,
       });
     } catch {

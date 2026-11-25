@@ -32,7 +32,29 @@ export type PatientAppointmentRow = Appointment & {
   durationMinutes: number;
   /** The clinic an in-clinic appointment is at, so a new time can be found there. */
   clinicId: string | null;
+  /** The self-pay fee in pence, from the clinical service */
+  feeMinor: number;
+  currency: 'GBP';
+  /** Where paying for it has got to; null before checkout starts */
+  paymentStatus: 'paid' | 'pending' | 'refunded' | null;
 };
+
+/**
+ * The appointment's payment as the patient sees it. A successful payment wins over later attempts,
+ * then the newest attempt; a cancelled or failed attempt shows as no payment.
+ */
+const patientPaymentStatus = sql<'paid' | 'pending' | 'refunded' | null>`(
+  select case
+    when pt.status = 'successful' then 'paid'
+    when pt.status in ('refunded', 'partially_refunded') then 'refunded'
+    when pt.status in ('initiated', 'pending') then 'pending'
+    else null
+  end
+  from payment_transactions pt
+  where pt.appointment_id = ${appointments.id}
+  order by (pt.status = 'successful') desc, pt.created_at desc
+  limit 1
+)`;
 
 const CANCELLABLE_STATUSES: Appointment['status'][] = ['slot_held', 'confirmed'];
 
@@ -132,6 +154,9 @@ export class BookingService {
         startsAt: availabilitySlots.startsAt,
         durationMinutes: availabilitySlots.durationMinutes,
         clinicId: availabilitySlots.clinicId,
+        feeMinor: clinicalServices.basePriceKobo,
+        currency: sql<'GBP'>`'GBP'`,
+        paymentStatus: patientPaymentStatus,
       })
       .from(appointments)
       .innerJoin(providers, eq(appointments.providerId, providers.id))
@@ -152,6 +177,9 @@ export class BookingService {
         startsAt: availabilitySlots.startsAt,
         durationMinutes: availabilitySlots.durationMinutes,
         clinicId: availabilitySlots.clinicId,
+        feeMinor: clinicalServices.basePriceKobo,
+        currency: sql<'GBP'>`'GBP'`,
+        paymentStatus: patientPaymentStatus,
       })
       .from(appointments)
       .innerJoin(providers, eq(appointments.providerId, providers.id))

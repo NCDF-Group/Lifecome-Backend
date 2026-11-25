@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { AppConfigService } from '../../common/config/configuration';
 import { LabTestsService } from '../lab-tests/lab-tests.service';
+import { AppointmentPaymentsService } from '../payment/appointment-payments.service';
 import { ShopPaymentsController } from './shop-payments.controller';
 import { ShopService } from './shop.service';
 import { StripeService } from './stripe.service';
@@ -26,6 +27,7 @@ describe('Stripe webhook', () => {
         { provide: StripeService, useValue: new StripeService(config) },
         { provide: ShopService, useValue: { handleWebhookEvent } },
         { provide: LabTestsService, useValue: { handleWebhookEvent: handleTestWebhookEvent } },
+        { provide: AppointmentPaymentsService, useValue: { handleWebhookEvent: vi.fn() } },
       ],
     }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { rawBody: true });
@@ -72,16 +74,21 @@ describe('Stripe webhook', () => {
 });
 
 describe('Stripe webhook routing', () => {
-  it('hands a health-check payment to Tests and health checks, not the shop', async () => {
+  /** Sends one signed event with this metadata kind, and reports which handler got it */
+  async function route(kind: string) {
     const config = { stripeSecretKey: 'sk_test_x', stripeWebhookSecret: WEBHOOK_SECRET } as AppConfigService;
-    const shopHandler = vi.fn().mockResolvedValue(undefined);
-    const testsHandler = vi.fn().mockResolvedValue(undefined);
+    const handlers = {
+      shop: vi.fn().mockResolvedValue(undefined),
+      tests: vi.fn().mockResolvedValue(undefined),
+      appointments: vi.fn().mockResolvedValue(undefined),
+    };
     const moduleRef = await Test.createTestingModule({
       controllers: [ShopPaymentsController],
       providers: [
         { provide: StripeService, useValue: new StripeService(config) },
-        { provide: ShopService, useValue: { handleWebhookEvent: shopHandler } },
-        { provide: LabTestsService, useValue: { handleWebhookEvent: testsHandler } },
+        { provide: ShopService, useValue: { handleWebhookEvent: handlers.shop } },
+        { provide: LabTestsService, useValue: { handleWebhookEvent: handlers.tests } },
+        { provide: AppointmentPaymentsService, useValue: { handleWebhookEvent: handlers.appointments } },
       ],
     }).compile();
     const app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { rawBody: true });
@@ -92,7 +99,7 @@ describe('Stripe webhook routing', () => {
       id: 'evt_2',
       object: 'event',
       type: 'checkout.session.completed',
-      data: { object: { id: 'cs_test_2', object: 'checkout.session', payment_status: 'paid', metadata: { kind: 'test_order', orderId: 'order-1' } } },
+      data: { object: { id: 'cs_test_2', object: 'checkout.session', payment_status: 'paid', metadata: { kind, orderId: 'order-1' } } },
     });
     const signature = new Stripe('sk_test_signer').webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
     const response = await app.inject({
@@ -102,9 +109,27 @@ describe('Stripe webhook routing', () => {
       payload,
     });
     await app.close();
-
     expect(response.statusCode).toBe(200);
-    expect(testsHandler).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt_2' }));
-    expect(shopHandler).not.toHaveBeenCalled();
+    return handlers;
+  }
+
+  it('hands a health-check payment to Tests and health checks, not the shop', async () => {
+    const handlers = await route('test_order');
+    expect(handlers.tests).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt_2' }));
+    expect(handlers.shop).not.toHaveBeenCalled();
+  });
+
+  it('hands a GP or wellbeing booking payment to booking payments', async () => {
+    const handlers = await route('appointment');
+    expect(handlers.appointments).toHaveBeenCalledWith(expect.objectContaining({ id: 'evt_2' }));
+    expect(handlers.shop).not.toHaveBeenCalled();
+    expect(handlers.tests).not.toHaveBeenCalled();
+  });
+
+  it('leaves a saved-card setup alone', async () => {
+    const handlers = await route('card_setup');
+    expect(handlers.shop).not.toHaveBeenCalled();
+    expect(handlers.tests).not.toHaveBeenCalled();
+    expect(handlers.appointments).not.toHaveBeenCalled();
   });
 });

@@ -11,7 +11,7 @@ export interface CheckoutLine {
 }
 
 /** What a Checkout Session pays for, so the webhook can hand it to the right module */
-export type CheckoutKind = 'shop_order' | 'test_order' | 'card_setup';
+export type CheckoutKind = 'shop_order' | 'test_order' | 'appointment' | 'card_setup';
 
 export interface CreateCheckoutInput {
   /** Defaults to a Wellbeing Shop order */
@@ -33,7 +33,7 @@ export interface CreateCheckoutInput {
 export function checkoutKindOf(event: Stripe.Event): CheckoutKind {
   const object = event.data.object as { metadata?: Record<string, string> | null };
   const kind = object.metadata?.kind;
-  return kind === 'test_order' || kind === 'card_setup' ? kind : 'shop_order';
+  return kind === 'test_order' || kind === 'appointment' || kind === 'card_setup' ? kind : 'shop_order';
 }
 
 /** Shortest life Stripe allows a Checkout Session; an abandoned payment page expires after it. */
