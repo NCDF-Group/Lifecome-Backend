@@ -24,6 +24,13 @@ export class AppointmentPaymentsController {
     return this.payments.startCheckout(account.sub, appointmentId, body);
   }
 
+  /** The patient came back from Stripe without paying: the held booking is dropped and its time freed. */
+  @Post('abandon')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  abandon(@CurrentPatientAccount() account: PatientAccountToken, @Param('appointmentId', ParseUUIDPipe) appointmentId: string): Promise<void> {
+    return this.payments.abandonForPatient(account.sub, appointmentId);
+  }
+
   /** Checks the payment with Stripe once the patient is back, and confirms the booking if it was paid. */
   @Post('confirm')
   @HttpCode(HttpStatus.OK)

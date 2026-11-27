@@ -43,8 +43,9 @@ export const envSchema = z.object({
   STRIPE_SECRET_KEY: z.preprocess((value) => (value === '' ? undefined : value), z.string().startsWith('sk_').optional()),
   // Signing secret of the Stripe webhook endpoint (`whsec_...`) for POST /shop/payments/webhook.
   STRIPE_WEBHOOK_SECRET: z.preprocess((value) => (value === '' ? undefined : value), z.string().startsWith('whsec_').optional()),
-  // Where Stripe sends the patient back after paying: the patient web app.
-  PATIENT_APP_URL: z.url().default('http://localhost:3000'),
+  // The patient web app. Every link in a patient email, and Stripe's return pages, start with it.
+  // Left unset it is the live site in production and the local app in development (see validateEnv).
+  PATIENT_APP_URL: z.preprocess((value) => (value === '' ? undefined : value), z.url().optional()),
   TERMII_API_KEY: z.string().optional(),
   DAILY_API_KEY: z.string().optional(),
 
@@ -64,7 +65,12 @@ export const envSchema = z.object({
   ALLOW_SELF_CONFIRM_BOOKINGS: z.stringbool().default(false),
 });
 
-export type Env = z.infer<typeof envSchema>;
+export type Env = Omit<z.infer<typeof envSchema>, 'PATIENT_APP_URL'> & { PATIENT_APP_URL: string };
+
+export const LIVE_PATIENT_APP_URL = 'https://www.lifecomelive.com';
+const LOCAL_PATIENT_APP_URL = 'http://localhost:3000';
+
+const isLocalUrl = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(url);
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema.safeParse(config);
@@ -72,5 +78,11 @@ export function validateEnv(config: Record<string, unknown>): Env {
     const issues = parsed.error.issues.map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
-  return parsed.data;
+  const production = parsed.data.NODE_ENV === 'production';
+  const patientAppUrl = parsed.data.PATIENT_APP_URL ?? (production ? LIVE_PATIENT_APP_URL : LOCAL_PATIENT_APP_URL);
+  // A local address in production would send patients' email links and Stripe returns to their own computer
+  if (production && isLocalUrl(patientAppUrl)) {
+    throw new Error(`Invalid environment configuration:\n  - PATIENT_APP_URL: ${patientAppUrl} is a local address; production needs the live site`);
+  }
+  return { ...parsed.data, PATIENT_APP_URL: patientAppUrl };
 }

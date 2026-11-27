@@ -31,7 +31,8 @@
     "db:seed:tests": "tsx src/db/seed-tests.ts",
     "db:seed:records": "tsx src/db/seed-records.ts",
     "db:seed:clinics": "tsx src/db/seed-clinics.ts",
-    "db:seed:wellbeing": "tsx src/db/seed-wellbeing.ts"
+    "db:seed:wellbeing": "tsx src/db/seed-wellbeing.ts",
+    "db:seed:practitioner-logins": "tsx src/db/seed-practitioner-logins.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.2.0",

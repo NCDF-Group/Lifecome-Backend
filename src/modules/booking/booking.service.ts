@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
 
 import { paginate, type PaginatedResult } from '../../common/dto/pagination.dto';
 import { DRIZZLE, type Database } from '../../db/client';
@@ -162,7 +162,8 @@ export class BookingService {
       .innerJoin(providers, eq(appointments.providerId, providers.id))
       .innerJoin(clinicalServices, eq(appointments.clinicalServiceId, clinicalServices.id))
       .innerJoin(availabilitySlots, eq(appointments.availabilitySlotId, availabilitySlots.id))
-      .where(eq(appointments.patientId, patient.id))
+      // A booking still waiting to be paid for holds its time but isn't one of the patient's bookings yet
+      .where(and(eq(appointments.patientId, patient.id), ne(appointments.status, 'slot_held')))
       .orderBy(desc(availabilitySlots.startsAt));
   }
 

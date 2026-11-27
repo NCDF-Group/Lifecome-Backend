@@ -54,6 +54,7 @@ function setup(dbResults: unknown[][], appointmentStatus: string) {
     isConfigured: true,
     retrieveSession: vi.fn().mockResolvedValue(paidSession),
     refund: vi.fn().mockResolvedValue({}),
+    expireSession: vi.fn().mockResolvedValue(undefined),
   };
   const service = new AppointmentPaymentsService(
     fakeDb(dbResults),
@@ -107,5 +108,27 @@ describe('paying for a booking', () => {
     await expect(
       service.startCheckout('account-1', 'appt-1', { successPath: '/portal//evil.example', cancelPath: '/portal/appointments' }),
     ).rejects.toMatchObject({ code: 'INVALID_RETURN_PATH' });
+  });
+
+  it('closes the unpaid Stripe page and frees the time when the patient comes back without paying', async () => {
+    const openSession = { ...paidSession, payment_status: 'unpaid', status: 'open' };
+    const { service, booking, stripe } = setup(
+      [[{ ...attempt, gatewayReference: 'cs_test_1' }], [], [{ id: 'appt-1', availabilitySlotId: 'slot-1', createdAt: new Date() }], [], []],
+      'slot_held',
+    );
+    stripe.retrieveSession.mockResolvedValue(openSession);
+    await service.abandonForPatient('account-1', 'appt-1');
+    expect(stripe.expireSession).toHaveBeenCalledWith('cs_test_1');
+    expect(booking.confirm).not.toHaveBeenCalled();
+  });
+
+  it('keeps a payment that went through just before the patient came back, and confirms the booking', async () => {
+    const { service, booking, stripe } = setup(
+      [[{ ...attempt, gatewayReference: 'cs_test_1' }], [attempt], [{ ...attempt, status: 'successful' }], []],
+      'slot_held',
+    );
+    await service.abandonForPatient('account-1', 'appt-1');
+    expect(booking.confirm).toHaveBeenCalledWith('appt-1');
+    expect(stripe.expireSession).not.toHaveBeenCalled();
   });
 });

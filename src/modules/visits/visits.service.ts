@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 
 import { DRIZZLE, type Database } from '../../db/client';
 import {
@@ -80,7 +80,8 @@ export class VisitsService {
         .innerJoin(providers, eq(appointments.providerId, providers.id))
         .innerJoin(clinicalServices, eq(appointments.clinicalServiceId, clinicalServices.id))
         .innerJoin(availabilitySlots, eq(appointments.availabilitySlotId, availabilitySlots.id))
-        .where(eq(appointments.patientId, patient.id))
+        // A booking still waiting to be paid for holds its time but isn't a visit yet
+        .where(and(eq(appointments.patientId, patient.id), ne(appointments.status, 'slot_held')))
         .orderBy(desc(availabilitySlots.startsAt));
 
       for (const a of appts) {

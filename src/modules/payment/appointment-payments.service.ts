@@ -239,7 +239,32 @@ export class AppointmentPaymentsService {
     });
   }
 
-  /** The patient left Stripe's page unpaid until it expired: the attempt ends and, if nothing else is open, the time is freed */
+  /**
+   * The patient came back from Stripe without paying. Their held booking is dropped and its time freed,
+   * so they can pay again from the booking form. A payment that went through after all is kept and
+   * confirms the booking instead. Safe to repeat.
+   */
+  async abandonForPatient(accountId: string, appointmentId: string): Promise<void> {
+    const appointment = await this.booking.getForPatient(accountId, appointmentId);
+    if (appointment.status !== 'slot_held') return;
+    const open = await this.db
+      .select()
+      .from(paymentTransactions)
+      .where(and(eq(paymentTransactions.appointmentId, appointment.id), inArray(paymentTransactions.status, OPEN_STATUSES)));
+    for (const attempt of open) {
+      const session = attempt.gatewayReference ? await this.stripe.retrieveSession(attempt.gatewayReference).catch(() => null) : null;
+      if (session?.payment_status === 'paid') {
+        await this.settlePaid(session);
+        return;
+      }
+      // Closes Stripe's page, so it can't be paid later in another tab
+      if (session?.status === 'open') await this.stripe.expireSession(session.id).catch(() => undefined);
+      await this.setStatus(attempt.id, 'cancelled');
+    }
+    await this.releaseHold(appointment.id);
+  }
+
+  /** Stripe's page expired unpaid: the attempt ends and, if nothing else is open, the time is freed */
   private async abandon(session: Stripe.Checkout.Session): Promise<void> {
     const attemptId = session.metadata?.orderId;
     if (!attemptId) return;
@@ -254,11 +279,15 @@ export class AppointmentPaymentsService {
       .from(paymentTransactions)
       .where(and(eq(paymentTransactions.appointmentId, ended.appointmentId), inArray(paymentTransactions.status, OPEN_STATUSES)));
     if (stillOpen.length > 0) return;
+    await this.releaseHold(ended.appointmentId);
+  }
 
+  /** Drops a booking that's still only holding its time, and frees the time unless someone else has it now */
+  private async releaseHold(appointmentId: string): Promise<void> {
     const [cancelled] = await this.db
       .update(appointments)
       .set({ status: 'cancelled', updatedAt: new Date() })
-      .where(and(eq(appointments.id, ended.appointmentId), eq(appointments.status, 'slot_held')))
+      .where(and(eq(appointments.id, appointmentId), eq(appointments.status, 'slot_held')))
       .returning();
     if (cancelled && !(await this.slotTakenByAnother(cancelled))) {
       await this.db

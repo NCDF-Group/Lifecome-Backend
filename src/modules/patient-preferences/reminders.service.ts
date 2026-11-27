@@ -146,7 +146,7 @@ export class RemindersService implements OnApplicationBootstrap {
         patientId: row.patientId,
         kind: 'care_visit',
         startsAt: row.startsAt,
-        path: '/portal/services/care/visits',
+        path: `/portal/services/care/visits/${row.id}`,
         target: { actionTarget: 'care_visits', actionRef: null },
         sendEmail: true,
       })),

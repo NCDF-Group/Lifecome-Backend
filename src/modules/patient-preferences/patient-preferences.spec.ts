@@ -113,7 +113,7 @@ describe('visit reminders', () => {
     const emailed = send.mock.calls.map(([, email]) => (email.template === 'patient.appointment_reminder' ? [email.data.kind, email.data.path] : null));
     expect(emailed).toEqual([
       ['wellbeing_session', '/portal/services/wellbeing/sessions/a-1'],
-      ['care_visit', '/portal/services/care/visits'],
+      ['care_visit', '/portal/services/care/visits/v-1'],
       // t-2 chose in-app only, so it isn't emailed
       ['health_check', '/portal/services/tests/my-tests/t-1'],
     ]);

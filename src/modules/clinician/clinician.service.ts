@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, getTableColumns, gt, gte, ilike, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, ilike, lt, or, sql, ne } from 'drizzle-orm';
 
 import { paginate, type PaginatedResult } from '../../common/dto/pagination.dto';
 import { AppException, NotFoundAppException } from '../../common/errors/app-exception';
@@ -65,7 +65,9 @@ export class ClinicianService {
     const now = new Date();
 
     const conditions = [eq(appointments.providerId, providerId)];
+    // A booking still waiting to be paid for only holds its time, so it isn't listed unless asked for
     if (query.status) conditions.push(eq(appointments.status, query.status));
+    else conditions.push(ne(appointments.status, 'slot_held'));
     if (query.scope === 'upcoming') conditions.push(gte(availabilitySlots.startsAt, now));
     if (query.scope === 'past') conditions.push(lt(availabilitySlots.startsAt, now));
     const where = and(...conditions);
