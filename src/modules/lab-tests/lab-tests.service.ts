@@ -40,7 +40,7 @@ const CHECK_APP_PATHS: Record<CheckType, string> = {
 };
 const MY_TESTS_APP_PATH = '/portal/services/tests/my-tests';
 
-const CHECK_NAMES: Record<CheckType, string> = {
+export const CHECK_NAMES: Record<CheckType, string> = {
   general_health: 'General Health Check',
   diabetes_cholesterol: 'Diabetes & Cholesterol',
   sexual_health: 'Sexual Health Check',
@@ -52,7 +52,7 @@ const CHECK_NAMES: Record<CheckType, string> = {
 const MAX_BOOKING_DAYS_AHEAD = 90;
 
 /** Self-pay checks still being paid for, or abandoned at the payment page, aren't shown in "My tests" */
-const UNPLACED_PAYMENT_STATUSES = ['pending', 'expired'];
+export const UNPLACED_PAYMENT_STATUSES = ['pending', 'expired'];
 
 const isCheckType = (value: string): value is CheckType => (CHECK_TYPES as readonly string[]).includes(value);
 
@@ -167,7 +167,7 @@ export class LabTestsService {
   }
 
   /**
-   * Saves a self-pay check as awaiting payment and opens a Stripe Checkout page for it. It only
+   * Saves a check the patient pays for (self-pay, or pay and claim back) as awaiting payment and opens a Stripe Checkout page for it. It only
    * appears in "My tests" once Stripe confirms the payment (webhook or `confirmMyPayment`).
    */
   async createMyOrder(accountId: string, input: CreatePatientTestOrderDto) {
@@ -199,7 +199,7 @@ export class LabTestsService {
         reference: `LC-TEST-${nanoidRef()}`,
         checkType: input.checkType,
         status: 'appointment_arranged',
-        fundingRoute: 'self_pay',
+        fundingRoute: input.fundingRoute,
         appointmentAt,
         location,
         paymentStatus: 'pending',

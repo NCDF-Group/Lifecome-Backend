@@ -36,3 +36,14 @@ export const patientStripeCustomers = pgTable('patient_stripe_customers', {
   stripeCustomerId: text('stripe_customer_id').notNull().unique(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Stripe events already handled by the webhook. Stripe can send the same event more than once, so each
+ * event id is claimed here before it's acted on, and a repeat delivery is acknowledged without acting
+ * again. A claim is released if handling fails, so Stripe's next retry is handled in full.
+ */
+export const stripeWebhookEvents = pgTable('stripe_webhook_events', {
+  eventId: text('event_id').primaryKey(),
+  type: text('type').notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+});

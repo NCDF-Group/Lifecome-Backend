@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
+import { Idempotent } from '../../common/interceptors/idempotent.decorator';
 import { CreatePatientTestOrderDto } from './dto/lab-tests.dto';
 import { LabTestsService } from './lab-tests.service';
 
@@ -34,6 +35,8 @@ export class LabTestsController {
    * Books a self-pay check as awaiting payment and returns `checkoutUrl`, Stripe's payment page.
    * The check is only booked once Stripe confirms the payment.
    */
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Post('orders')
   createOrder(@CurrentPatientAccount() account: PatientAccountToken, @Body() body: CreatePatientTestOrderDto) {
     return this.tests.createMyOrder(account.sub, body);

@@ -11,7 +11,7 @@ import { AuditService } from '../audit/audit.service';
 import { BookingService, type PatientAppointmentRow } from '../booking/booking.service';
 import { PatientService } from '../patient/patient.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
-import { StripeService, paymentIntentIdOf } from '../shop/stripe.service';
+import { StripeService, paymentIntentIdOf, stripeIdempotencyKey } from '../shop/stripe.service';
 
 type PaymentTransaction = typeof paymentTransactions.$inferSelect;
 
@@ -227,7 +227,7 @@ export class AppointmentPaymentsService {
       this.logger.error({ attemptId: attempt.id, reason }, 'A booking payment needs a refund but has no payment intent');
       return;
     }
-    await this.stripe.refund(intentId, attempt.amountKobo, `appointment-refund-${attempt.id}`);
+    await this.stripe.refund(intentId, attempt.amountKobo, stripeIdempotencyKey('refund', 'appointment', attempt.id));
     await this.setStatus(attempt.id, 'refunded');
     await this.audit.record({
       actorType: 'system',

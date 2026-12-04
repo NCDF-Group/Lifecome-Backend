@@ -87,7 +87,7 @@ describe('paying for a booking', () => {
     const { service, booking, stripe } = setup([[attempt], [{ ...attempt, status: 'successful' }], []], 'cancelled');
     await service.handleWebhookEvent(completed);
     expect(booking.confirm).not.toHaveBeenCalled();
-    expect(stripe.refund).toHaveBeenCalledWith('pi_1', 6500, 'appointment-refund-attempt-1');
+    expect(stripe.refund).toHaveBeenCalledWith('pi_1', 6500, 'lifecome:refund:appointment:attempt-1');
   });
 
   it('refunds when the time went to another patient after the hold ran out', async () => {

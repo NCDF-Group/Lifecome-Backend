@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
 
 import { DRIZZLE, type Database } from '../../db/client';
 import {
@@ -10,14 +10,21 @@ import {
   clinicalServices,
   consultationSessions,
   providers,
+  testOrders,
   wellbeingSessions,
 } from '../../db/schema';
+import { CHECK_NAMES, UNPLACED_PAYMENT_STATUSES } from '../lab-tests/lab-tests.service';
 import { PatientService } from '../patient/patient.service';
+
+/** A health check appointment lasts about this long; checks have no set length */
+const HEALTH_CHECK_MINUTES = 30;
+/** Once the sample is collected, the appointment itself is over */
+const HEALTH_CHECK_DONE = ['sample_collected', 'laboratory_processing', 'clinical_review', 'results_available', 'repeat_sample_needed'];
 import type { ListVisitsQueryDto } from './dto/visits.dto';
 
 export interface UnifiedVisitItem {
   id: string;
-  service: 'gp' | 'care' | 'wellbeing';
+  service: 'gp' | 'care' | 'wellbeing' | 'health_check';
   serviceLabel: string;
   visitType: string;
   title: string;
@@ -46,13 +53,13 @@ export class VisitsService {
 
   async listVisits(accountId: string, query: ListVisitsQueryDto): Promise<{
     visits: UnifiedVisitItem[];
-    counts: { total: number; upcoming: number; past: number; gp: number; care: number; wellbeing: number };
+    counts: { total: number; upcoming: number; past: number; gp: number; care: number; wellbeing: number; healthCheck: number };
   }> {
     const patient = await this.patients.getByUserAccountId(accountId);
     if (!patient) {
       return {
         visits: [],
-        counts: { total: 0, upcoming: 0, past: 0, gp: 0, care: 0, wellbeing: 0 },
+        counts: { total: 0, upcoming: 0, past: 0, gp: 0, care: 0, wellbeing: 0, healthCheck: 0 },
       };
     }
 
@@ -114,7 +121,7 @@ export class VisitsService {
             arrivalInstructions: a.arrivalInstructions,
             roomName,
           },
-          urgentContactPhone: isClinic ? '+44 20 7946 0100' : null,
+          urgentContactPhone: null,
           viewDetailsRoute: service === 'wellbeing' ? `/wellbeing/sessions/${a.id}` : `/appointments/${a.id}`,
         });
       }
@@ -191,6 +198,46 @@ export class VisitsService {
       }
     }
 
+    // 4. Health check appointments: only once placed (a self-pay check counts once it's paid)
+    if (query.service === 'all' || query.service === 'health_check') {
+      const checks = await this.db
+        .select({
+          id: testOrders.id,
+          checkType: testOrders.checkType,
+          status: testOrders.status,
+          appointmentAt: testOrders.appointmentAt,
+          location: testOrders.location,
+        })
+        .from(testOrders)
+        .where(
+          and(
+            eq(testOrders.patientId, patient.id),
+            isNotNull(testOrders.appointmentAt),
+            or(isNull(testOrders.paymentStatus), notInArray(testOrders.paymentStatus, UNPLACED_PAYMENT_STATUSES)),
+          ),
+        )
+        .orderBy(desc(testOrders.appointmentAt));
+
+      for (const check of checks) {
+        if (!check.appointmentAt) continue;
+        results.push({
+          id: check.id,
+          service: 'health_check',
+          serviceLabel: 'Tests & health checks',
+          visitType: 'Health check appointment',
+          title: (CHECK_NAMES as Record<string, string | undefined>)[check.checkType] ?? 'Health check',
+          scheduledStartsAt: check.appointmentAt,
+          durationMinutes: HEALTH_CHECK_MINUTES,
+          providerOrWorkerName: 'LifeCome clinic team',
+          deliveryChannel: 'clinic',
+          status: check.status === 'cancelled' ? 'cancelled' : HEALTH_CHECK_DONE.includes(check.status) ? 'completed' : 'confirmed',
+          locationDetails: { address: check.location },
+          urgentContactPhone: null,
+          viewDetailsRoute: `/services/tests/my-tests/${check.id}`,
+        });
+      }
+    }
+
     // Global counts
     const totalCount = results.length;
     const upcomingCount = results.filter((v) => new Date(v.scheduledStartsAt).getTime() >= now.getTime()).length;
@@ -198,6 +245,7 @@ export class VisitsService {
     const gpCount = results.filter((v) => v.service === 'gp').length;
     const careCount = results.filter((v) => v.service === 'care').length;
     const wellbeingCount = results.filter((v) => v.service === 'wellbeing').length;
+    const healthCheckCount = results.filter((v) => v.service === 'health_check').length;
 
     // Filter by timeframe
     let filtered = results;
@@ -221,6 +269,7 @@ export class VisitsService {
         gp: gpCount,
         care: careCount,
         wellbeing: wellbeingCount,
+        healthCheck: healthCheckCount,
       },
     };
   }

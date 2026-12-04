@@ -14,6 +14,8 @@ export const TEST_STATUSES = [
   'cancelled',
 ] as const;
 export const FUNDING_ROUTES = ['self_pay', 'membership', 'employer', 'insurance_authorisation', 'pay_then_claim'] as const;
+/** The routes a patient pays for on Stripe's page: self-pay, and paying now to claim back from an insurer or employer */
+export const PAID_ONLINE_FUNDING_ROUTES = ['self_pay', 'pay_then_claim'] as const;
 
 // --- Staff (admin/tests) ---
 
@@ -63,13 +65,14 @@ export const CALLBACK_PREFERENCES = ['ask_first', 'yes', 'no'] as const;
 
 
 /**
- * The patient books and pays for a self-pay check. The fee always comes from the price list, never
- * from the client. Other funding routes are checked by the team first, so they can't be booked here.
+ * The patient books and pays for a check, either as self-pay or to claim it back later. The fee always
+ * comes from the price list, never from the client. Membership, employer and insurance cover are checked
+ * by the team first, so they can't be booked here.
  */
 export const CreatePatientTestOrderSchema = z.object({
   checkType: z.enum(CHECK_TYPES),
   appointmentAt: z.string().datetime({ offset: true }),
-  fundingRoute: z.literal('self_pay'),
+  fundingRoute: z.enum(PAID_ONLINE_FUNDING_ROUTES),
   hasSymptoms: z.boolean(),
   notes: z.string().trim().max(1000).optional(),
   notificationPreference: z.enum(NOTIFICATION_PREFERENCES),

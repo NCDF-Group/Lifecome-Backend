@@ -19,7 +19,7 @@ import type {
   UpdateShopReturnDto,
 } from './dto/shop.dto';
 import { returnColumns } from './shop.service';
-import { StripeService } from './stripe.service';
+import { StripeService, stripeIdempotencyKey } from './stripe.service';
 
 const patientName = sql<string>`${patients.firstName} || ' ' || ${patients.lastName}`;
 
@@ -160,7 +160,7 @@ export class ShopAdminService {
 
     let result = updated;
     if (refundPence > 0 && order.paymentReference) {
-      await this.stripe.refund(order.paymentReference, refundPence, `shop-order-cancel-${order.id}`);
+      await this.stripe.refund(order.paymentReference, refundPence, stripeIdempotencyKey('refund', 'shop-order-cancel', order.id));
       [result] = await this.db
         .update(shopOrders)
         .set({ paymentStatus: 'refunded', refundedPence: order.totalPence, updatedAt: new Date() })
@@ -298,7 +298,7 @@ export class ShopAdminService {
       if (refundPence > refundable) {
         throw new AppException('REFUND_TOO_HIGH', `At most £${(refundable / 100).toFixed(2)} can still be refunded.`, HttpStatus.CONFLICT);
       }
-      await this.stripe.refund(order.paymentReference, refundPence, `shop-return-${request.id}`);
+      await this.stripe.refund(order.paymentReference, refundPence, stripeIdempotencyKey('refund', 'shop-return', request.id));
       const refundedPence = order.refundedPence + refundPence;
       await this.db
         .update(shopOrders)

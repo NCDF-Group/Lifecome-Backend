@@ -11,13 +11,14 @@ import { ShopAdminService } from './shop-admin.service';
 import { ShopPaymentsController } from './shop-payments.controller';
 import { ShopController } from './shop.controller';
 import { ShopService } from './shop.service';
+import { StripeWebhookEventsService } from './stripe-webhook-events.service';
 import { StripeService } from './stripe.service';
 
 @Module({
   // The Stripe webhook hands health-check payments to LabTestsModule
   imports: [AuditModule, PatientModule, LabTestsModule, PatientNotificationsModule, PatientPreferencesModule, PaymentMethodsModule, PaymentModule],
   controllers: [ShopController, ShopPaymentsController, ShopAdminController],
-  providers: [ShopService, ShopAdminService, StripeService],
+  providers: [ShopService, ShopAdminService, StripeService, StripeWebhookEventsService],
   exports: [ShopService],
 })
 export class ShopModule {}

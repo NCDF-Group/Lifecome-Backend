@@ -228,7 +228,7 @@ describe('staff fulfilment', () => {
     const service = new ShopAdminService(db, audit, stripe as unknown as StripeService, emails, notifications);
 
     const result = await service.updateStatus('staff-1', 'order-1', { status: 'cancelled' });
-    expect(stripe.refund).toHaveBeenCalledWith('pi_1', 1995, 'shop-order-cancel-order-1');
+    expect(stripe.refund).toHaveBeenCalledWith('pi_1', 1995, 'lifecome:refund:shop-order-cancel:order-1');
     expect(result).toMatchObject({ paymentStatus: 'refunded' });
   });
 
@@ -241,7 +241,7 @@ describe('staff fulfilment', () => {
     const service = new ShopAdminService(db, audit, stripe as unknown as StripeService, emails, notifications);
     vi.spyOn(service, 'getReturn').mockResolvedValue(request as never);
     await service.updateReturn('staff-1', 'ret-1', { status: 'refunded' });
-    expect(stripe.refund).toHaveBeenCalledWith('pi_1', 800, 'shop-return-ret-1');
+    expect(stripe.refund).toHaveBeenCalledWith('pi_1', 800, 'lifecome:refund:shop-return:ret-1');
 
     const { db: db2 } = fakeDb([[{ ...order, refundedPence: 1500 }]]);
     const service2 = new ShopAdminService(db2, audit, stripe as unknown as StripeService, emails, notifications);

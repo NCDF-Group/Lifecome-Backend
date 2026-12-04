@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Stream
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentStaff, JwtAuthGuard, Roles, RolesGuard, type StaffTokenPayload } from '../../common/auth/common-auth.module';
+import { Idempotent } from '../../common/interceptors/idempotent.decorator';
 import {
   CreateShopProductDto,
   ListShopOrdersQueryDto,
@@ -37,6 +38,8 @@ export class ShopAdminController {
   }
 
   /** processing -> dispatched (with tracking) -> delivered, or cancelled before dispatch (refunds a paid order). */
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Patch('orders/:id/status')
   updateStatus(
     @CurrentStaff() staff: StaffTokenPayload,
@@ -94,6 +97,8 @@ export class ShopAdminController {
   }
 
   /** submitted -> approved | rejected; approved -> refunded (refunds the card through Stripe) */
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Patch('returns/:id')
   updateReturn(
     @CurrentStaff() staff: StaffTokenPayload,

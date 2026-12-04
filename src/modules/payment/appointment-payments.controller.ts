@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Use
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
+import { Idempotent } from '../../common/interceptors/idempotent.decorator';
 import type { PatientAppointmentRow } from '../booking/booking.service';
 import { AppointmentPaymentsService, type AppointmentCheckout } from './appointment-payments.service';
 import { ConfirmAppointmentPaymentDto, StartAppointmentCheckoutDto } from './dto/appointment-payment.dto';
@@ -14,6 +15,8 @@ export class AppointmentPaymentsController {
   constructor(private readonly payments: AppointmentPaymentsService) {}
 
   /** Stripe's payment page for the held booking; `confirmed: true` when there was nothing to pay. */
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Post('checkout')
   @HttpCode(HttpStatus.OK)
   checkout(

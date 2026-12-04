@@ -159,6 +159,14 @@ describe('a patient booking a self-pay check', () => {
     expect(sets[1]).toMatchObject({ location: 'LifeCome Manchester, 1 Oxford Road, M1 1AE' });
   });
 
+  it('records a check paid to claim back later, so the receipt can say so', async () => {
+    const branch = { name: 'LifeCome Manchester', address: '1 Oxford Road', postcode: 'M1 1AE' };
+    const { db, sets } = fakeDb([[check], [branch], [], [{ id: 'order-1', reference: 'LC-TEST-1', totalPence: 8900 }], [{ email: 'p@example.com' }], []]);
+    const service = new LabTestsService(db, patients, audit, payingStripe, config, notifications, paymentMethods);
+    await service.createMyOrder('account-1', { ...booking('c1a1c000-5eed-4000-8000-000000000001'), fundingRoute: 'pay_then_claim' });
+    expect(sets[1]).toMatchObject({ fundingRoute: 'pay_then_claim', paymentStatus: 'pending', totalPence: 8900 });
+  });
+
   it("can't be booked at a branch that isn't taking bookings", async () => {
     const { db, sets } = fakeDb([[check], []]);
     const service = new LabTestsService(db, patients, audit, payingStripe, config, notifications, paymentMethods);

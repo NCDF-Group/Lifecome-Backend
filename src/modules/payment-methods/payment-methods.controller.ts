@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, UseGu
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
+import { Idempotent } from '../../common/interceptors/idempotent.decorator';
 import { ConfirmCardSetupDto } from './dto/payment-methods.dto';
 import { PaymentMethodsService, type SavedCard } from './payment-methods.service';
 
@@ -18,6 +19,8 @@ export class PaymentMethodsController {
   }
 
   /** Stripe's page for adding a card. The patient is sent there, then back to Payment methods. */
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Post('setup')
   @HttpCode(HttpStatus.OK)
   startSetup(@CurrentPatientAccount() account: PatientAccountToken): Promise<{ url: string }> {

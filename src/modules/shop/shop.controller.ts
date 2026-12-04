@@ -13,6 +13,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 
 import { CurrentPatientAccount, PatientAuthGuard, type PatientAccountToken } from '../../common/auth/common-auth.module';
+import { Idempotent } from '../../common/interceptors/idempotent.decorator';
 import {
   AddBasketItemDto,
   CheckoutOrderDto,
@@ -99,6 +100,8 @@ export class ShopController {
    * The order is only paid once Stripe confirms it.
    */
   @UseGuards(PatientAuthGuard)
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Post('orders')
   checkout(
     @CurrentPatientAccount() account: PatientAccountToken,
@@ -138,6 +141,8 @@ export class ShopController {
 
   /** Asks to return items from a dispatched or delivered order. */
   @UseGuards(PatientAuthGuard)
+  // Safe to send again with the same Idempotency-Key header (optional): a repeat gets the first result
+  @Idempotent({ optional: true })
   @Post('orders/:id/returns')
   createReturn(
     @CurrentPatientAccount() account: PatientAccountToken,
